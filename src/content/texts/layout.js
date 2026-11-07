@@ -10,6 +10,11 @@ export default {
   "nav.account": { default: "Account", label: "Menu: Account" },
   "nav.track": { default: "Track order", label: "Menu: Track order" },
 
+  "flag.deal": { default: "Deal", label: "Product badge: Deal" },
+  "flag.new": { default: "New", label: "Product badge: New" },
+  "flag.trending": { default: "Trending", label: "Product badge: Trending" },
+  "flag.featured": { default: "Featured", label: "Product badge: Featured" },
+
   "footer.links": { default: "Quick Links", label: "Footer: links heading" },
   "footer.order": { default: "Order", label: "Footer: order heading" },
   "footer.line1": { default: "COD available in metropolitan areas.", label: "Footer: order line 1" },

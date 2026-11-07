@@ -1,11 +1,13 @@
 {
   "name": "pearlskino-bd",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "local": "node local-run.mjs",
+    "test:backend": "node local-backend/http-server.js"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^6.0.5",

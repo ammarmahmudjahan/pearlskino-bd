@@ -41,7 +41,7 @@ function UserModal({ user, onClose, onSaved }) {
             <option value="owner">Owner</option>
           </select>
         </Field>
-        <Field label={isNew ? "Starting password *" : "New password (leave empty to keep)"} hint="At least 6 characters. They must not reuse the default password.">
+        <Field label={isNew ? "Starting password *" : "New password (leave empty to keep)"} hint="At least 8 characters. They must not reuse the default password.">
           <input type="password" autoComplete="new-password" value={f.password} onChange={(e) => set("password", e.target.value)} />
         </Field>
         {!isNew && <Toggle checked={f.active} onChange={(v) => set("active", v)} label="Account is active" hint="Turn off to stop this person from logging in" />}
@@ -236,7 +236,7 @@ export function Password() {
       <Card>
         <form className="ad-form" style={{ maxWidth: 420 }} onSubmit={save}>
           <Field label="Current password"><input type="password" autoComplete="current-password" value={f.currentPassword} onChange={(e) => set("currentPassword", e.target.value)} required /></Field>
-          <Field label="New password" hint="At least 6 characters, not the default one, not your username"><input type="password" autoComplete="new-password" value={f.newPassword} onChange={(e) => set("newPassword", e.target.value)} required /></Field>
+          <Field label="New password" hint="At least 8 characters, not the default one, not your username"><input type="password" autoComplete="new-password" value={f.newPassword} onChange={(e) => set("newPassword", e.target.value)} required /></Field>
           <Field label="New password again"><input type="password" autoComplete="new-password" value={f.again} onChange={(e) => set("again", e.target.value)} required /></Field>
           <div><button type="submit" className="ad-btn primary" disabled={busy}>Change password</button></div>
         </form>

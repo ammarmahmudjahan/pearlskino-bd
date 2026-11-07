@@ -1,3 +1,15 @@
+# What changed (v4 → v5: one workbook for everything)
+
+* **The Google Sheet is now the single source of truth.** The Business Manager workbook (Settings, Products, Batches, Batch Plan, Purchases, Sales Log, Inventory, Batch Review, Expenses, Investments, Dashboard) and the shop share the same tabs. Edit a price, stock, status, visibility, name or picture in the sheet and it reaches the storefront and admin within seconds (installable edit trigger + 5-minute safety tick + short cache). Edit in admin and the same cells change in the sheet; formula columns are never overwritten and rows are never deleted.
+* **Products tab = shop catalogue** (header on row 4, pictures/brand/description/variants/videos in extra columns). Status `Active` sells; `Idea / Inactive / Paused / Discontinued` does not. Visibility `Visible` shows; `Hidden / Draft / Deleted` does not. New products can be kept `Idea` + `Hidden`.
+* **Sales Log** gets one row per order item from website orders and Google-Form orders (status, payment, delivery mapped), and sales typed by hand reduce Products stock. Receiving a purchase adds stock and sets the real average cost.
+* **Finance page** now reads the workbook: sales and real profit (this month / all time), by channel, top products, stock value, cash estimate. Numbers are identical to the sheet's Dashboard (tested cell-by-cell). "Sync with sheet" button.
+* **Product editor**: Supplier price, Shipping category, Supplier link (finance permission only).
+* `importLegacyProducts()` copies products from an old "Products (old)" tab into the new Products tab (existing ones are never touched).
+* Cache default 120 s (was 600 s). `API_VERSION` 5.0.0.
+
+---
+
 # What changed (v3 → v4)
 
 ## Backend `src/admin/Code.gs` (v4.0.0, ~6.6k lines)

@@ -29,7 +29,7 @@
    the spreadsheet and never sent to the browser.
    ========================================================= */
 
-const API_VERSION = "4.0.0";
+const API_VERSION = "5.0.0";
 
 const CONFIG = {
   SETTINGS_SHEET_NAME: "Store Settings",
@@ -45,7 +45,11 @@ const CONFIG = {
 
   /* legacy owner password (kept so your current login keeps working) */
   PASSWORD_PROPERTY: "PEARLSKINO_ADMIN_PASSWORD_HASH",
-  INITIAL_PASSWORD: "62316231",
+  /* the old shipped default. It is NO LONGER used to create any account - it is
+     kept only so a still-unchanged old default can be detected and refused. */
+  KNOWN_DEFAULT_PASSWORD: "62316231",
+  /* optional Script Property: starting owner password for a brand-new sheet */
+  OWNER_START_PROPERTY: "PEARLSKINO_OWNER_START",
 
   /* statuses an order can have, in normal order of progress */
   ALLOWED_STATUSES: [
@@ -64,8 +68,10 @@ const CONFIG = {
   REVIEW_PHOTO_MAX_KB: 450,
   ABANDONED_KEEP_DAYS: 30,
   BROADCAST_MAX: 100,
-  CACHE_SECONDS: 600,
-  PBKDF_ROUNDS: 150
+  CACHE_SECONDS: 120,
+  PBKDF_ROUNDS: 500,
+  BACKUP_KEEP: 3,
+  TARGET_MARGIN_DEFAULT: 30
 };
 
 /* ---------------------------------------------------------
@@ -132,25 +138,26 @@ const SCHEMAS = {
   ],
 
   products: [
-    { k: "id", h: "ID" },
-    { k: "name", h: "Name" },
-    { k: "brand", h: "Brand" },
+    { k: "id", h: "Product ID", al: ["ID"] },
+    { k: "name", h: "Product Name", al: ["Name"] },
     { k: "category", h: "Category" },
-    { k: "subtitle", h: "Subtitle" },
-    { k: "tags", h: "Tags", t: "text" },
-    { k: "price", h: "Price", t: "num" },
-    { k: "oldPrice", h: "Old Price", t: "num" },
-    { k: "rating", h: "Rating", t: "num" },
-    { k: "reviews", h: "Reviews", t: "num" },
+    { k: "status", h: "Status", cap: true },
+    { k: "visibility", h: "Visibility", cap: true },
+    { k: "price", h: "Sell Price", t: "num", al: ["Price"] },
     { k: "stock", h: "Stock", t: "num" },
-    { k: "status", h: "Status" },
-    { k: "description", h: "Description", t: "text" },
-    { k: "image", h: "Image", t: "text" },
-    { k: "alt", h: "Alt" },
+    { k: "supplierLink", h: "Supplier Link", t: "text" },
+    { k: "supplierPrice", h: "Supplier Price / pc", t: "num" },
+    { k: "weightG", h: "Weight / pc (gm)", t: "num", al: ["Weight (g)"] },
+    { k: "shipCat", h: "Shipping Category" },
+    { k: "lowStock", h: "Reorder Level (blank = default)", t: "num", al: ["Low Stock Threshold"] },
     { k: "notes", h: "Notes", t: "text" },
-    { k: "costPrice", h: "Cost Price", t: "num" },
-    { k: "visibility", h: "Visibility" },
-    { k: "sku", h: "SKU" },
+    { k: "image", h: "Image", t: "text" },
+    { k: "brand", h: "Brand" },
+    { k: "subtitle", h: "Subtitle" },
+    { k: "oldPrice", h: "Old Price", t: "num" },
+    { k: "tags", h: "Tags", t: "text" },
+    { k: "description", h: "Description", t: "text" },
+    { k: "alt", h: "Alt" },
     { k: "images", h: "Images", t: "json" },
     { k: "features", h: "Features", t: "json" },
     { k: "specs", h: "Specs", t: "json" },
@@ -158,7 +165,11 @@ const SCHEMAS = {
     { k: "variantLabel", h: "Variant Label" },
     { k: "variants", h: "Variants", t: "json" },
     { k: "videos", h: "Videos", t: "json" },
-    { k: "lowStock", h: "Low Stock Threshold", t: "num" },
+    { k: "sku", h: "SKU" },
+    { k: "costPrice", h: "Cost Price", t: "num" },
+    { k: "targetMargin", h: "Target Margin %", t: "num" },
+    { k: "rating", h: "Rating", t: "num" },
+    { k: "reviews", h: "Reviews", t: "num" },
     { k: "createdAt", h: "Created At" },
     { k: "updatedAt", h: "Updated At" }
   ],
@@ -217,6 +228,90 @@ const SCHEMAS = {
     { k: "restocked", h: "Restocked", t: "bool" },
     { k: "note", h: "Note", t: "text" },
     { k: "updated", h: "Updated" }
+  ],
+
+  /* ---- the SBID-style business tabs (header on row 4, formulas already in the sheet) ---- */
+  salesLog: [
+    { k: "date", h: "Date", t: "day" },
+    { k: "orderId", h: "Order ID" },
+    { k: "channel", h: "Channel" },
+    { k: "customer", h: "Customer" },
+    { k: "product", h: "Product" },
+    { k: "qty", h: "Qty", t: "num" },
+    { k: "unitPrice", h: "Unit Price", t: "num" },
+    { k: "discount", h: "Discount Given (৳)", t: "num" },
+    { k: "delivCharged", h: "Delivery Charged to Customer", t: "num" },
+    { k: "delivCost", h: "Delivery Cost You Paid", t: "num" },
+    { k: "payMethod", h: "Payment Method" },
+    { k: "status", h: "Status" },
+    { k: "notes", h: "Notes", t: "text" },
+    { k: "source", h: "Source" },
+    { k: "syncKey", h: "Sync Key" }
+  ],
+
+  batches: [
+    { k: "batch", h: "Batch ID" },
+    { k: "description", h: "Description" },
+    { k: "supplier", h: "Platform / Supplier" },
+    { k: "orderDate", h: "Order Date", t: "day" },
+    { k: "receivedDate", h: "Received Date", t: "day" },
+    { k: "status", h: "Status" },
+    { k: "method", h: "Estimate Method" }
+  ],
+
+  batchPlan: [
+    { k: "batch", h: "Batch ID" },
+    { k: "product", h: "Product" },
+    { k: "qty", h: "Quantity", t: "num" },
+    { k: "unitPrice", h: "Unit Price override", t: "num" },
+    { k: "sellPrice", h: "Sell Price override", t: "num" },
+    { k: "notes", h: "Notes", t: "text" },
+    { k: "weightG", h: "Weight / pc override (gm)", t: "num" },
+    { k: "ratePerKg", h: "Rate / kg override", t: "num" },
+    { k: "lineStatus", h: "Line Status" },
+    { k: "recId", h: "Record ID" }
+  ],
+
+  purchases: [
+    { k: "batch", h: "Batch ID" },
+    { k: "date", h: "Order Date", t: "day" },
+    { k: "orderCode", h: "Order Code" },
+    { k: "product", h: "Product" },
+    { k: "qtyReceived", h: "Qty Received", t: "num" },
+    { k: "productCost", h: "Product Cost", t: "num" },
+    { k: "weightKg", h: "Weight (kg)", t: "num" },
+    { k: "cnCourier", h: "CN Courier", t: "num" },
+    { k: "intlShipping", h: "Intl Shipping", t: "num" },
+    { k: "bdCourier", h: "BD Courier", t: "num" },
+    { k: "discount", h: "Discount", t: "num" },
+    { k: "paid", h: "Paid", t: "num" },
+    { k: "notes", h: "Notes", t: "text" },
+    { k: "planRef", h: "Plan Ref" }
+  ],
+
+  expenses: [
+    { k: "date", h: "Date", t: "day" },
+    { k: "category", h: "Category" },
+    { k: "description", h: "Description" },
+    { k: "batch", h: "Batch ID (optional)" },
+    { k: "amount", h: "Amount", t: "num" },
+    { k: "paidFrom", h: "Paid From" },
+    { k: "notes", h: "Notes", t: "text" },
+    { k: "recId", h: "Record ID" }
+  ],
+
+  investments: [
+    { k: "date", h: "Date", t: "day" },
+    { k: "partner", h: "Partner" },
+    { k: "kind", h: "Type" },
+    { k: "amount", h: "Amount", t: "num" },
+    { k: "notes", h: "Note", al: ["Notes"], t: "text" },
+    { k: "recId", h: "Record ID" }
+  ],
+
+  syncState: [
+    { k: "key", h: "Key" },
+    { k: "value", h: "Value", t: "num" }
   ],
 
   inventoryLog: [
@@ -419,7 +514,11 @@ const SHEET_NAMES = {
   customers: "Customers",
   abandonedCarts: "Abandoned Carts",
   stockAlerts: "Stock Alerts",
-  backups: "Catalog Backups"
+  backups: "Catalog Backups",
+  syncState: "Sync State",
+  purchases: "Purchases",
+  expenses: "Expenses",
+  investments: "Investments"
 };
 
 /* ---------------------------------------------------------
@@ -571,6 +670,13 @@ function todayStr() {
 
 function str(value) {
   return value === null || value === undefined ? "" : String(value).trim();
+}
+
+/* A cell that starts with = + - @ is read by Google Sheets as a formula.
+   Customer text must never become one, so such text gets a leading space
+   (it is stored as plain text, and str() trims it again when read back). */
+function formulaSafe(text) {
+  return /^[=+\-@\t\r]/.test(text) ? " " + text : text;
 }
 
 function clip(value, max) {
@@ -853,6 +959,11 @@ function checkPasswordHash(password, stored) {
   return constantTimeEquals(sha256Hex(password), hash);
 }
 
+function hashRounds(stored) {
+  const parts = str(stored).split("$");
+  return parts.length === 4 && parts[0] === "v2" ? Number(parts[1]) || 0 : 0;
+}
+
 function isLegacyHash(stored) {
   return str(stored).indexOf("v2$") !== 0;
 }
@@ -1040,7 +1151,36 @@ function normHeader(value) {
 
 const TEXT_TYPES = { str: 1, text: 1, phone: 1, day: 1, json: 1 };
 
+/* The sheet that receives Google Form answers and website orders.
+   1) a tab named "Form responses N" (what Google creates for a linked Form)
+   2) a tab named "Orders"
+   3) the very first tab, when it already looks like an order sheet
+   4) otherwise a new "Orders" tab is created in front of everything */
+function findOrdersSheet(ss) {
+  const sheets = ss.getSheets();
+  for (let i = 0; i < sheets.length; i++) {
+    if (/^form responses/i.test(sheets[i].getName())) return sheets[i];
+  }
+  for (let i = 0; i < sheets.length; i++) {
+    if (sheets[i].getName().toLowerCase() === "orders") return sheets[i];
+  }
+  const first = sheets[0];
+  if (first) {
+    const width = Math.max(first.getLastColumn(), 1);
+    const heads = first.getRange(1, 1, 1, width).getValues()[0].map(normHeader);
+    if (heads.indexOf("timestamp") !== -1 || heads.indexOf("orderid") !== -1 || first.getLastRow() <= 1) return first;
+  }
+  return null;
+}
+
 class Tbl {
+  /* opts:  first      - this table is the orders sheet
+            isRow      - decides whether a row holds data
+            headerRow  - row number of the header (default 1)
+            prefilled  - the tab has formulas in columns the backend does not own:
+                         never delete rows, never write outside schema columns,
+                         new rows go into the first empty row
+            optional   - the tab may be missing (then reads are empty, writes fail) */
   constructor(name, schema, opts) {
     this.name = name;
     this.schema = schema;
@@ -1051,18 +1191,35 @@ class Tbl {
     this._rows = null;
   }
 
+  hr() { return this.opts.headerRow || 1; }
+  dataFirst() { return this.hr() + 1; }
+
+  /* is the tab there?  (never creates anything) */
+  exists() {
+    if (this._cols) return true;
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (this.opts.first) return true;
+    return !!ss.getSheetByName(this.name);
+  }
+
   /* ---- open / repair ---- */
   open() {
     if (this._cols) return this._sheet;
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    let sheet = this.opts.first ? ss.getSheets()[0] : ss.getSheetByName(this.name);
+    let sheet = this.opts.first ? findOrdersSheet(ss) : ss.getSheetByName(this.name);
     let created = false;
+    if (sheet && this.opts.detect && !this._detected) {
+      this._detected = true;
+      Object.assign(this.opts, this.opts.detect(sheet));
+    }
+    const hr = this.hr();
     if (!sheet) {
-      sheet = ss.insertSheet(this.name);
+      if (this.opts.optional) fail("The \"" + this.name + "\" tab is missing. Add the PearlSkino Business Manager tabs to this spreadsheet first.", "missing_tab");
+      sheet = this.opts.first ? ss.insertSheet("Orders", 0) : ss.insertSheet(this.name);
       created = true;
     }
     const lastCol = Math.max(sheet.getLastColumn(), 1);
-    let headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+    let headers = sheet.getRange(hr, 1, 1, lastCol).getValues()[0].map(function (h) {
       return String(h === null || h === undefined ? "" : h).trim();
     });
     if (headers.every(function (h) { return h === ""; })) headers = [];
@@ -1083,14 +1240,14 @@ class Tbl {
     const missing = this.schema.filter(function (def) { return cols[def.k] === undefined; });
     if (missing.length) {
       const start = headers.length;
-      sheet.getRange(1, start + 1, 1, missing.length).setValues([missing.map(function (d) { return d.h; })]);
+      sheet.getRange(hr, start + 1, 1, missing.length).setValues([missing.map(function (d) { return d.h; })]);
       missing.forEach(function (def, i) {
         cols[def.k] = start + i;
         headers.push(def.h);
       });
       try {
-        sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold");
-        if (created || start === 0) sheet.setFrozenRows(1);
+        sheet.getRange(hr, 1, 1, headers.length).setFontWeight("bold");
+        if (hr === 1 && (created || start === 0)) sheet.setFrozenRows(1);
       } catch (error) { /* cosmetic */ }
     }
 
@@ -1102,16 +1259,19 @@ class Tbl {
   }
 
   applyColumnFormats(force) {
+    /* business tabs carry their own number formats */
+    if (this.opts.prefilled) return;
     const signature = this.schema.map(function (d) { return d.k + ":" + (d.t || "str"); }).join(",");
     const prop = "PS_FMT_" + this.name;
     if (!force && getProp(prop) === signature) return;
     try {
       const sheet = this._sheet;
-      const rows = Math.max(sheet.getMaxRows() - 1, 1);
+      const first = this.dataFirst();
+      const rows = Math.max(sheet.getMaxRows() - first + 1, 1);
       const self = this;
       this.schema.forEach(function (def) {
         if (TEXT_TYPES[def.t || "str"]) {
-          sheet.getRange(2, self._cols[def.k] + 1, rows, 1).setNumberFormat("@");
+          sheet.getRange(first, self._cols[def.k] + 1, rows, 1).setNumberFormat("@");
         }
       });
       setProp(prop, signature);
@@ -1125,6 +1285,19 @@ class Tbl {
 
   invalidate() {
     this._rows = null;
+  }
+
+  /* contiguous groups of schema columns, e.g. [[0,12],[20,40]] (0-based, inclusive) */
+  runs() {
+    this.open();
+    const idx = this.schema.map(function (d) { return this._cols[d.k]; }, this).sort(function (a, b) { return a - b; });
+    const out = [];
+    idx.forEach(function (c) {
+      const last = out[out.length - 1];
+      if (last && c === last[1] + 1) last[1] = c;
+      else if (!last || c > last[1]) out.push([c, c]);
+    });
+    return out;
   }
 
   /* ---- value conversion ---- */
@@ -1154,7 +1327,10 @@ class Tbl {
       case "bool": return value === true || value === "true" ? true : false;
       case "json": return typeof value === "string" ? value : JSON.stringify(value);
       case "date": return value;
-      default: return String(value);
+      default: {
+        const text = formulaSafe(String(value));
+        return def.cap && text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+      }
     }
   }
 
@@ -1174,15 +1350,20 @@ class Tbl {
   /* ---- read ---- */
   readAll(force) {
     if (this._rows && !force) return this._rows;
+    if (this.opts.optional && !this.exists()) {
+      this._rows = [];
+      return this._rows;
+    }
     const sheet = this.open();
     const lastRow = sheet.getLastRow();
+    const first = this.dataFirst();
     const width = this._headers.length;
     const rows = [];
-    if (lastRow >= 2) {
-      const values = sheet.getRange(2, 1, lastRow - 1, width).getValues();
+    if (lastRow >= first) {
+      const values = sheet.getRange(first, 1, lastRow - first + 1, width).getValues();
       for (let r = 0; r < values.length; r++) {
         const raw = values[r];
-        const obj = { _row: r + 2 };
+        const obj = { _row: r + first };
         for (let s = 0; s < this.schema.length; s++) {
           const def = this.schema[s];
           obj[def.k] = this.readValue(def, raw[this._cols[def.k]]);
@@ -1214,22 +1395,92 @@ class Tbl {
   }
 
   /* ---- write ---- */
-  append(obj) {
-    const sheet = this.open();
-    const width = this._headers.length;
+  _fullRow(obj, width, formats) {
     const row = [];
-    const formats = [];
     for (let i = 0; i < width; i++) {
       row.push("");
-      formats.push("General");
+      if (formats) formats.push("General");
     }
     for (let s = 0; s < this.schema.length; s++) {
       const def = this.schema[s];
       const col = this._cols[def.k];
-      formats[col] = this.formatOf(def);
+      if (formats) formats[col] = this.formatOf(def);
       if (obj[def.k] !== undefined) row[col] = this.writeValue(def, obj[def.k]);
     }
-    const target = Math.max(sheet.getLastRow(), 1) + 1;
+    return row;
+  }
+
+  /* last usable data row of a prefilled tab */
+  capacityLast() {
+    const sheet = this.open();
+    const first = this.dataFirst();
+    return this.opts.capacity ? first + this.opts.capacity - 1 : Math.max(sheet.getMaxRows(), sheet.getLastRow());
+  }
+
+  /* first empty rows (by the key column) of a prefilled tab, up to `count` */
+  _freeRows(count) {
+    const sheet = this.open();
+    const first = this.dataFirst();
+    const keyCol = this._cols[this.opts.keyKey || this.schema[0].k];
+    const lastRow = Math.max(sheet.getLastRow(), first);
+    const capLast = this.capacityLast();
+    const scanTo = Math.min(lastRow, capLast);
+    const keys = sheet.getRange(first, keyCol + 1, scanTo - first + 1, 1).getValues();
+    const free = [];
+    const test = this.opts.isEmptyKey || function (v) { return str(v) === ""; };
+    for (let i = 0; i < keys.length && free.length < count; i++) {
+      if (test(keys[i][0])) free.push(first + i);
+    }
+    for (let r = scanTo + 1; r <= capLast && free.length < count; r++) free.push(r);
+    return free;
+  }
+
+  /* write one row object into row number `rowNumber`, touching only schema columns */
+  _writeRowRuns(rowNumber, obj, onlyDefined) {
+    const sheet = this.open();
+    const self = this;
+    this.runs().forEach(function (run) {
+      const vals = [];
+      let any = false;
+      for (let c = run[0]; c <= run[1]; c++) {
+        const def = self._defAt(c);
+        const v = obj[def.k];
+        if (v === undefined) vals.push(onlyDefined ? null : "");
+        else { vals.push(self.writeValue(def, v)); any = true; }
+      }
+      if (!any) return;
+      if (vals.indexOf(null) === -1) {
+        sheet.getRange(rowNumber, run[0] + 1, 1, vals.length).setValues([vals]);
+      } else {
+        /* partially defined run: write the defined cells one by one */
+        for (let k = 0; k < vals.length; k++) {
+          if (vals[k] !== null) sheet.getRange(rowNumber, run[0] + k + 1).setValue(vals[k]);
+        }
+      }
+    });
+  }
+
+  _defAt(colIndex) {
+    if (!this._byCol) {
+      this._byCol = {};
+      for (let s = 0; s < this.schema.length; s++) this._byCol[this._cols[this.schema[s].k]] = this.schema[s];
+    }
+    return this._byCol[colIndex];
+  }
+
+  append(obj) {
+    const sheet = this.open();
+    if (this.opts.prefilled) {
+      const free = this._freeRows(1);
+      if (!free.length) fail("The \"" + this.name + "\" tab is full. Copy its last row down to add more rows.", "tab_full");
+      this._writeRowRuns(free[0], obj, false);
+      this.invalidate();
+      return free[0];
+    }
+    const width = this._headers.length;
+    const formats = [];
+    const row = this._fullRow(obj, width, formats);
+    const target = Math.max(sheet.getLastRow(), this.hr()) + 1;
     const range = sheet.getRange(target, 1, 1, width);
     range.setNumberFormats([formats]);
     range.setValues([row]);
@@ -1241,26 +1492,43 @@ class Tbl {
   appendMany(list) {
     if (!list || !list.length) return;
     const sheet = this.open();
+    if (this.opts.prefilled) {
+      const free = this._freeRows(list.length);
+      if (free.length < list.length) fail("The \"" + this.name + "\" tab is full. Copy its last row down to add more rows.", "tab_full");
+      /* group consecutive free rows into blocks, one write per block per run */
+      let i = 0;
+      const runs = this.runs();
+      while (i < list.length) {
+        let j = i;
+        while (j + 1 < list.length && free[j + 1] === free[j] + 1) j++;
+        const count = j - i + 1;
+        for (let r = 0; r < runs.length; r++) {
+          const run = runs[r];
+          const block = [];
+          for (let n = i; n <= j; n++) {
+            const vals = [];
+            for (let c = run[0]; c <= run[1]; c++) {
+              const def = this._defAt(c);
+              vals.push(list[n][def.k] === undefined ? "" : this.writeValue(def, list[n][def.k]));
+            }
+            block.push(vals);
+          }
+          sheet.getRange(free[i], run[0] + 1, count, run[1] - run[0] + 1).setValues(block);
+        }
+        i = j + 1;
+      }
+      this.invalidate();
+      return;
+    }
     const width = this._headers.length;
     const values = [];
     const formats = [];
     for (let n = 0; n < list.length; n++) {
-      const row = [];
       const fmt = [];
-      for (let i = 0; i < width; i++) {
-        row.push("");
-        fmt.push("General");
-      }
-      for (let s = 0; s < this.schema.length; s++) {
-        const def = this.schema[s];
-        const col = this._cols[def.k];
-        fmt[col] = this.formatOf(def);
-        if (list[n][def.k] !== undefined) row[col] = this.writeValue(def, list[n][def.k]);
-      }
-      values.push(row);
+      values.push(this._fullRow(list[n], width, fmt));
       formats.push(fmt);
     }
-    const start = Math.max(sheet.getLastRow(), 1) + 1;
+    const start = Math.max(sheet.getLastRow(), this.hr()) + 1;
     const lastNeeded = start + values.length - 1;
     if (sheet.getMaxRows() < lastNeeded) sheet.insertRowsAfter(sheet.getMaxRows(), lastNeeded - sheet.getMaxRows());
     const range = sheet.getRange(start, 1, values.length, width);
@@ -1273,6 +1541,27 @@ class Tbl {
     const sheet = this.open();
     const keys = Object.keys(patch).filter(function (k) { return this._cols[k] !== undefined; }, this);
     if (!keys.length) return;
+    const defs = {};
+    this.schema.forEach(function (d) { defs[d.k] = d; });
+
+    if (this.opts.prefilled) {
+      /* write only the cells that changed, grouped into contiguous runs */
+      const byCol = {};
+      keys.forEach(function (k) { byCol[this._cols[k]] = k; }, this);
+      const cols = Object.keys(byCol).map(Number).sort(function (a, b) { return a - b; });
+      let i = 0;
+      while (i < cols.length) {
+        let j = i;
+        while (j + 1 < cols.length && cols[j + 1] === cols[j] + 1) j++;
+        const vals = [];
+        for (let n = i; n <= j; n++) vals.push(this.writeValue(defs[byCol[cols[n]]], patch[byCol[cols[n]]]));
+        sheet.getRange(rowNumber, cols[i] + 1, 1, vals.length).setValues([vals]);
+        i = j + 1;
+      }
+      this.invalidate();
+      return;
+    }
+
     let min = Infinity;
     let max = -1;
     for (let i = 0; i < keys.length; i++) {
@@ -1282,8 +1571,6 @@ class Tbl {
     }
     const range = sheet.getRange(rowNumber, min + 1, 1, max - min + 1);
     const values = range.getValues();
-    const defs = {};
-    this.schema.forEach(function (d) { defs[d.k] = d; });
     for (let j = 0; j < keys.length; j++) {
       const key = keys[j];
       values[0][this._cols[key] - min] = this.writeValue(defs[key], patch[key]);
@@ -1292,7 +1579,20 @@ class Tbl {
     this.invalidate();
   }
 
+  /* clear the cells the backend owns in one row (prefilled tabs keep their formulas) */
+  clearRow(rowNumber) {
+    const sheet = this.open();
+    this.runs().forEach(function (run) {
+      sheet.getRange(rowNumber, run[0] + 1, 1, run[1] - run[0] + 1).clearContent();
+    });
+    this.invalidate();
+  }
+
   remove(rowNumber) {
+    if (this.opts.prefilled) {
+      this.clearRow(rowNumber);
+      return;
+    }
     this.open().deleteRow(rowNumber);
     this.invalidate();
   }
@@ -1300,7 +1600,16 @@ class Tbl {
   clearData() {
     const sheet = this.open();
     const lastRow = sheet.getLastRow();
-    if (lastRow >= 2) sheet.getRange(2, 1, lastRow - 1, this._headers.length).clearContent();
+    const first = this.dataFirst();
+    if (lastRow >= first) {
+      if (this.opts.prefilled) {
+        this.runs().forEach(function (run) {
+          sheet.getRange(first, run[0] + 1, lastRow - first + 1, run[1] - run[0] + 1).clearContent();
+        });
+      } else {
+        sheet.getRange(first, 1, lastRow - first + 1, this._headers.length).clearContent();
+      }
+    }
     this.invalidate();
   }
 
@@ -1309,8 +1618,36 @@ class Tbl {
      so an interruption can never leave the sheet empty. */
   replaceAll(objects) {
     const sheet = this.open();
-    const existing = Math.max(sheet.getLastRow() - 1, 0);
+    const first = this.dataFirst();
+    const existing = Math.max(sheet.getLastRow() - first + 1, 0);
     const width = this._headers.length;
+
+    if (this.opts.prefilled) {
+      const capacity = this.capacityLast() - first + 1;
+      if (objects.length > capacity) {
+        fail("The \"" + this.name + "\" tab is full. Copy its last row down to add more rows.", "tab_full");
+      }
+      const total = Math.max(Math.min(existing, capacity), objects.length);
+      if (!total) return;
+      const runs = this.runs();
+      for (let r = 0; r < runs.length; r++) {
+        const run = runs[r];
+        const block = [];
+        for (let n = 0; n < total; n++) {
+          const vals = [];
+          for (let c = run[0]; c <= run[1]; c++) {
+            const def = this._defAt(c);
+            const obj = objects[n];
+            vals.push(obj && obj[def.k] !== undefined ? this.writeValue(def, obj[def.k]) : "");
+          }
+          block.push(vals);
+        }
+        sheet.getRange(first, run[0] + 1, total, run[1] - run[0] + 1).setValues(block);
+      }
+      this.invalidate();
+      return;
+    }
+
     const rows = objects.map(function (obj) {
       const row = [];
       for (let i = 0; i < width; i++) row.push("");
@@ -1321,12 +1658,12 @@ class Tbl {
       return row;
     }, this);
     if (rows.length) {
-      const needed = rows.length + 1;
+      const needed = rows.length + first - 1;
       if (sheet.getMaxRows() < needed) sheet.insertRowsAfter(sheet.getMaxRows(), needed - sheet.getMaxRows());
-      sheet.getRange(2, 1, rows.length, width).setValues(rows);
+      sheet.getRange(first, 1, rows.length, width).setValues(rows);
     }
     if (existing > rows.length) {
-      sheet.getRange(rows.length + 2, 1, existing - rows.length, width).clearContent();
+      sheet.getRange(rows.length + first, 1, existing - rows.length, width).clearContent();
     }
     this.invalidate();
   }
@@ -1334,10 +1671,11 @@ class Tbl {
   /* keep only the newest n data rows (log tables) */
   trimTo(maxRows) {
     const sheet = this.open();
+    const first = this.dataFirst();
     const lastRow = sheet.getLastRow();
-    const extra = lastRow - 1 - maxRows;
+    const extra = lastRow - first + 1 - maxRows;
     if (extra > 0) {
-      sheet.deleteRows(2, extra);
+      sheet.deleteRows(first, extra);
       this.invalidate();
     }
   }
@@ -1346,12 +1684,33 @@ class Tbl {
 /* ---------------------------------------------------------
    The tables
 --------------------------------------------------------- */
+/* The Products tab of the business workbook has its header on row 4 and formulas to
+   the right; an old plain Products tab has its header on row 1. Detect which one. */
+function productsTblOptions() {
+  return {
+    capacity: 500,
+    detect: function (sheet) {
+      try {
+        if (sheet.getLastRow() >= 4 && sheet.getLastColumn() >= 3) {
+          const top = sheet.getRange(1, 1, 4, 1).getValues();
+          const a4 = normHeader(top[3][0]);
+          const a1 = normHeader(top[0][0]);
+          if ((a4 === "productid" || a4 === "id") && a1 !== "id" && a1 !== "productid") {
+            return { headerRow: 4, prefilled: true };
+          }
+        }
+      } catch (error) { /* plain tab */ }
+      return {};
+    }
+  };
+}
+
 const T = {
   orders: new Tbl("", SCHEMAS.orders, {
     first: true,
     isRow: function (o) { return !!(o.orderId || o.name || o.phone || o.products); }
   }),
-  products: new Tbl(CONFIG.PRODUCTS_SHEET_NAME, SCHEMAS.products),
+  products: new Tbl(CONFIG.PRODUCTS_SHEET_NAME, SCHEMAS.products, productsTblOptions()),
   categories: new Tbl(CONFIG.CATEGORIES_SHEET_NAME, SCHEMAS.categories),
   settings: new Tbl(CONFIG.SETTINGS_SHEET_NAME, SCHEMAS.settings),
   content: new Tbl(SHEET_NAMES.content, SCHEMAS.content),
@@ -1379,7 +1738,34 @@ const T = {
   customers: new Tbl(SHEET_NAMES.customers, SCHEMAS.customers),
   abandonedCarts: new Tbl(SHEET_NAMES.abandonedCarts, SCHEMAS.abandonedCarts),
   stockAlerts: new Tbl(SHEET_NAMES.stockAlerts, SCHEMAS.stockAlerts),
-  backups: new Tbl(SHEET_NAMES.backups, SCHEMAS.backups)
+  backups: new Tbl(SHEET_NAMES.backups, SCHEMAS.backups),
+  syncState: new Tbl(SHEET_NAMES.syncState, SCHEMAS.syncState),
+  /* business tabs: header row 4, formulas live in the other columns */
+  salesLog: new Tbl("Sales Log", SCHEMAS.salesLog, {
+    headerRow: 4, prefilled: true, optional: true, capacity: 2000, keyKey: "product",
+    isRow: function (o) { return !!(o.product || o.orderId || o.date); }
+  }),
+  batches: new Tbl("Batches", SCHEMAS.batches, {
+    headerRow: 4, prefilled: true, optional: true, capacity: 200, keyKey: "batch"
+  }),
+  batchPlan: new Tbl("Batch Plan", SCHEMAS.batchPlan, {
+    headerRow: 4, prefilled: true, optional: true, capacity: 500, keyKey: "product",
+    isRow: function (o) { return !!o.product; }
+  }),
+  purchases: new Tbl("Purchases", SCHEMAS.purchases, {
+    headerRow: 4, prefilled: true, optional: true, capacity: 500, keyKey: "product",
+    isRow: function (o) { return !!o.product; }
+  }),
+  expenses: new Tbl("Expenses", SCHEMAS.expenses, {
+    headerRow: 4, prefilled: true, optional: true, capacity: 1000, keyKey: "amount",
+    isRow: function (o) { return o.amount !== 0 || !!o.description; },
+    isEmptyKey: function (v) { return v === "" || v === null || v === undefined; }
+  }),
+  investments: new Tbl("Investments", SCHEMAS.investments, {
+    headerRow: 4, prefilled: true, optional: true, capacity: 500, keyKey: "amount",
+    isRow: function (o) { return o.amount !== 0 || !!o.partner; },
+    isEmptyKey: function (v) { return v === "" || v === null || v === undefined; }
+  })
 };
 /* =========================================================
    ADMIN AUTH  -  users, roles, signed tokens
@@ -1410,7 +1796,7 @@ function permissionsFor(role) {
     Object.keys(PERMISSIONS).forEach(function (r) {
       PERMISSIONS[r].forEach(function (p) { if (p !== "*") all[p] = 1; });
     });
-    ["team.manage", "settings.secrets", "backups.restore", "backups.run", "orders.delete"].forEach(function (p) { all[p] = 1; });
+    ["team.manage", "settings.secrets", "backups.restore", "backups.run", "orders.delete", "finance.edit"].forEach(function (p) { all[p] = 1; });
     return Object.keys(all);
   }
   return list.slice();
@@ -1454,7 +1840,15 @@ function ensureOwner() {
   const rows = T.admins.readAll();
   if (rows.length) return;
   let hash = getProp(CONFIG.PASSWORD_PROPERTY);
-  if (!hash) hash = makePasswordHash(CONFIG.INITIAL_PASSWORD);
+  if (!hash) {
+    let start = getProp(CONFIG.OWNER_START_PROPERTY);
+    if (!start) {
+      start = Utilities.getUuid().replace(/-/g, "").slice(0, 12);
+      setProp(CONFIG.OWNER_START_PROPERTY, start);
+      console.log("PearlSkino: first owner password (username: owner) = " + start + "  - log in and change it.");
+    }
+    hash = makePasswordHash(start);
+  }
   T.admins.append({
     id: "u_owner",
     username: "owner",
@@ -1549,17 +1943,20 @@ function adminLogin(body) {
   const username = canonKey(body.username) || "owner";
   const password = String(body.password === undefined || body.password === null ? "" : body.password);
   if (!password) fail("Password is required.");
-  rateLimit("login:" + username, 8, 600, "Too many login attempts. Please wait 10 minutes.");
-  rateLimit("login:all", 60, 600, "Too many login attempts. Please wait a few minutes.");
+  /* only WRONG passwords count, so normal daily use can never lock the owner out */
+  rateCheck("login:" + username, 8, "Too many login attempts. Please wait 10 minutes.");
+  rateCheck("login:all", 60, "Too many login attempts. Please wait a few minutes.");
 
   ensureOwner();
   const user = T.admins.findBy("username", username, true);
   if (!user || !user.active || !checkPasswordHash(password, user.hash)) {
+    rateHit("login:" + username, 600);
+    rateHit("login:all", 600);
     fail("Invalid username or password.", "auth");
   }
 
   const patch = { lastLogin: nowStr() };
-  if (isLegacyHash(user.hash)) {
+  if (isLegacyHash(user.hash) || hashRounds(user.hash) < CONFIG.PBKDF_ROUNDS) {
     patch.hash = makePasswordHash(password);
     deleteProp(CONFIG.PASSWORD_PROPERTY);
   }
@@ -1578,7 +1975,7 @@ function adminLogin(body) {
     expiresAt: issued.expiresAt,
     user: { id: user.id, username: user.username, name: user.name, role: user.role },
     permissions: permissionsFor(user.role),
-    warnings: { defaultPassword: password === CONFIG.INITIAL_PASSWORD }
+    warnings: { defaultPassword: password === CONFIG.KNOWN_DEFAULT_PASSWORD }
   };
 }
 
@@ -1604,8 +2001,8 @@ function adminSession() {
 
 function checkNewPassword(password, username) {
   const p = String(password || "");
-  if (p.length < 6) fail("New password must be at least 6 characters.");
-  if (p === CONFIG.INITIAL_PASSWORD) fail("Please choose a different password than the default one.");
+  if (p.length < 8) fail("New password must be at least 8 characters.");
+  if (p === CONFIG.KNOWN_DEFAULT_PASSWORD) fail("Please choose a different password than the default one.");
   if (username && p.toLowerCase() === String(username).toLowerCase()) fail("Password cannot be the same as the username.");
 }
 
@@ -2225,6 +2622,13 @@ function bannerReorder(body) {
 const VISIBILITIES = ["visible", "draft", "hidden", "deleted"];
 const PRODUCT_FLAGS = ["new", "trending", "featured", "deal"];
 
+/* Product "Status" in the sheet can also carry the business stages (Idea, Shortlisted,
+   Paused, Discontinued...). Only an explicit Active (or empty) status is sold. */
+const INACTIVE_STATUSES = ["inactive", "idea", "shortlisted", "paused", "discontinued", "draft", "off"];
+function isInactiveStatus(value) {
+  return INACTIVE_STATUSES.indexOf(canonKey(value)) !== -1;
+}
+
 function normVisibility(value) {
   const v = canonKey(value);
   return VISIBILITIES.indexOf(v) !== -1 ? v : "visible";
@@ -2434,13 +2838,16 @@ function productFromRow(row) {
     rating: num(row.rating, 0),
     reviews: num(row.reviews, 0),
     stock: stock,
-    status: canonKey(row.status) === "inactive" ? "inactive" : "active",
+    status: isInactiveStatus(row.status) ? "inactive" : "active",
     description: row.description,
     image: images[0] || str(row.image),
     images: images,
     alt: str(row.alt),
     notes: row.notes === "" ? null : row.notes,
     costPrice: num(row.costPrice, 0),
+    supplierLink: str(row.supplierLink),
+    supplierPrice: num(row.supplierPrice, 0),
+    shipCat: str(row.shipCat),
     visibility: normVisibility(row.visibility),
     sku: str(row.sku),
     features: listOf(row.features).map(str).filter(Boolean),
@@ -2450,6 +2857,8 @@ function productFromRow(row) {
     variants: variants,
     videos: cleanVideos(row.videos, true),
     lowStock: num(row.lowStock, 0),
+    weightG: num(row.weightG, 0),
+    targetMargin: num(row.targetMargin, 0),
     createdAt: str(row.createdAt),
     updatedAt: str(row.updatedAt)
   };
@@ -2526,7 +2935,7 @@ function productsAdminList() {
     const threshold = p.lowStock > 0 ? p.lowStock : globalLow;
     const out = Object.assign({}, p, { lowThreshold: threshold, isLow: p.stock <= threshold });
     delete out._row;
-    if (!finance) out.costPrice = 0;
+    if (!finance) { out.costPrice = 0; out.weightG = 0; out.targetMargin = 0; out.supplierLink = ""; out.supplierPrice = 0; out.shipCat = ""; }
     return out;
   });
   return {
@@ -2630,6 +3039,7 @@ function buildProductRecord(input, existing) {
   }
   images = images.slice(0, 10);
 
+  const finance = can("finance.view");
   let costPrice = existing ? num(existing.costPrice, 0) : 0;
   if (can("finance.view") && input.costPrice !== undefined && input.costPrice !== null && input.costPrice !== "") {
     costPrice = Math.max(0, num(input.costPrice, 0));
@@ -2648,7 +3058,9 @@ function buildProductRecord(input, existing) {
     rating: Math.min(5, Math.max(0, num(input.rating, existing ? existing.rating : 0))),
     reviews: Math.max(0, Math.floor(num(input.reviews, existing ? existing.reviews : 0))),
     stock: stock,
-    status: canonKey(input.status) === "inactive" ? "inactive" : "active",
+    status: canonKey(input.status) === "inactive"
+      ? (existing && isInactiveStatus(existing.status) ? str(existing.status) : "inactive")
+      : "active",
     description: clip(input.description, 4000),
     image: images[0] || "",
     images: images,
@@ -2662,7 +3074,12 @@ function buildProductRecord(input, existing) {
     variantLabel: variants.length ? (clip(input.variantLabel, 30) || "Option") : "",
     variants: variants,
     videos: cleanVideos(input.videos, false),
-    lowStock: Math.max(0, Math.floor(num(input.lowStock, 0)))
+    lowStock: Math.max(0, Math.floor(num(input.lowStock, 0))),
+    weightG: finance ? Math.max(0, num(input.weightG, existing ? existing.weightG : 0)) : (existing ? num(existing.weightG, 0) : 0),
+    targetMargin: finance ? Math.min(95, Math.max(0, num(input.targetMargin, existing ? existing.targetMargin : 0))) : (existing ? num(existing.targetMargin, 0) : 0),
+    supplierLink: finance ? clip(input.supplierLink === undefined && existing ? existing.supplierLink : input.supplierLink, 500) : (existing ? str(existing.supplierLink) : ""),
+    supplierPrice: finance ? Math.max(0, num(input.supplierPrice, existing ? existing.supplierPrice : 0)) : (existing ? num(existing.supplierPrice, 0) : 0),
+    shipCat: finance ? clip(input.shipCat === undefined && existing ? existing.shipCat : input.shipCat, 40) : (existing ? str(existing.shipCat) : "")
   };
 }
 
@@ -2722,7 +3139,7 @@ function productSave(body) {
 function adminProductView(p) {
   const out = Object.assign({}, p);
   delete out._row;
-  if (!can("finance.view")) out.costPrice = 0;
+  if (!can("finance.view")) { out.costPrice = 0; out.weightG = 0; out.targetMargin = 0; out.supplierLink = ""; out.supplierPrice = 0; out.shipCat = ""; }
   return out;
 }
 
@@ -3201,13 +3618,55 @@ function fullBackup() {
   const copy = file.makeCopy("PearlSkino backup " + nowStr(), folder);
   setProp("PS_LAST_BACKUP", nowStr());
   setProp("PS_LAST_BACKUP_URL", copy.getUrl());
-  /* keep only the newest 14 copies */
+  /* copying a sheet that is linked to a Google Form also copies the Form.
+     Those Form copies are useless, so they are trashed right away */
+  trashFormOfCopy(copy);
+  sweepStrayFormCopies(ss);
+  /* keep only the newest few copies (CONFIG.BACKUP_KEEP). Older ones, and any
+     stray "Copy of ... Form" files left in the folder, are trashed automatically */
   const all = [];
   const it = folder.getFiles();
-  while (it.hasNext()) all.push(it.next());
+  while (it.hasNext()) {
+    const f = it.next();
+    if (f.getMimeType() === MimeType.GOOGLE_FORMS) { f.setTrashed(true); continue; }
+    all.push(f);
+  }
   all.sort(function (a, b) { return b.getDateCreated().getTime() - a.getDateCreated().getTime(); });
-  all.slice(14).forEach(function (f) { f.setTrashed(true); });
+  all.slice(Math.max(1, CONFIG.BACKUP_KEEP)).forEach(function (f) { f.setTrashed(true); });
   return copy.getUrl();
+}
+
+function trashFormOfCopy(copy) {
+  try {
+    const formUrl = SpreadsheetApp.openById(copy.getId()).getFormUrl();
+    const match = formUrl && /\/d\/(?:e\/)?([\w-]+)/.exec(formUrl);
+    if (match) DriveApp.getFileById(match[1]).setTrashed(true);
+  } catch (error) {
+    console.error("could not trash the form copy: " + error);
+  }
+}
+
+/* Safety net: if Google was slow to link the copied Form, trashFormOfCopy finds nothing and
+   the Form copy would stay in My Drive. This looks for forms called "Copy of <your form's name>"
+   (also "Copy of Copy of ...") and trashes them. Your own form is never touched, and trashed
+   files can still be restored from the Drive Trash for 30 days. */
+function sweepStrayFormCopies(ss) {
+  try {
+    const url = typeof ss.getFormUrl === "function" ? ss.getFormUrl() : null;
+    const match = url && /\/d\/(?:e\/)?([\w-]+)/.exec(url);
+    if (!match) return;
+    const originalId = match[1];
+    const originalName = DriveApp.getFileById(originalId).getName();
+    const pattern = new RegExp("^(Copy of )+" + originalName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$");
+    const found = DriveApp.searchFiles("mimeType = 'application/vnd.google-apps.form' and title contains 'Copy of' and trashed = false");
+    let trashed = 0;
+    while (found.hasNext() && trashed < 60) {
+      const f = found.next();
+      if (f.getId() !== originalId && pattern.test(f.getName())) { f.setTrashed(true); trashed++; }
+    }
+  } catch (error) {
+    console.error("could not sweep form copies: " + error);
+  }
 }
 
 function backupFull() {
@@ -3422,6 +3881,1268 @@ function trashReviewPhotos(urls) {
     if (!m) return;
     try { DriveApp.getFileById(m[1]).setTrashed(true); } catch (error) { /* already gone */ }
   });
+}
+/* =========================================================
+   FINANCE  -  runs on the tabs of the PearlSkino Business
+   Manager workbook:  Settings, Products, Batches, Batch Plan,
+   Purchases, Sales Log, Expenses, Investments.
+
+   The sheet has its own formulas for these. This file reads and
+   writes the SAME cells, and calculates with the SAME rules, so
+   the admin panel and the sheet always show the same numbers.
+   A missing shipping figure always counts as 0.
+========================================================= */
+
+const PURCHASE_STATUSES = ["planned", "ordered", "received", "cancelled"];
+const EXPENSE_CATEGORIES = ["Ads (Facebook/Instagram)", "Transport", "Photo / Content", "Packaging", "Tools & Equipment", "Software / Subscriptions", "Return / Damage loss", "Other"];
+const MONEY_CAP = 100000000;
+const SIMPLE_METHOD_FALLBACK = "Simple (price + intl only)";
+
+function r2(value) {
+  return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+function moneyIn(value, label) {
+  const n = num(value, 0);
+  if (n < 0) fail(label + " cannot be negative.");
+  if (n > MONEY_CAP) fail(label + " is too large.");
+  return r2(n);
+}
+
+/* the price that gives the wanted margin, rounded UP to the next 10 */
+function priceForMargin(costPerPiece, marginPercent) {
+  const m = Math.min(95, Math.max(0, num(marginPercent, CONFIG.TARGET_MARGIN_DEFAULT))) / 100;
+  if (!(costPerPiece > 0)) return 0;
+  return Math.ceil(costPerPiece / (1 - m) / 10) * 10;
+}
+
+/* ---------------------------------------------------------
+   Business settings  (the workbook's Settings tab)
+--------------------------------------------------------- */
+const BIZ_DEFAULT_RULES = {
+  Delivered: { sale: 1, stock: 1, cogs: 1 },
+  Pending: { sale: 1, stock: 1, cogs: 1 },
+  Returned: { sale: 0, stock: 0, cogs: 0 },
+  Cancelled: { sale: 0, stock: 0, cogs: 0 },
+  "Damaged/Lost": { sale: 0, stock: 1, cogs: 1 },
+  "Free/Gift": { sale: 0, stock: 1, cogs: 1 }
+};
+
+let _bizCache = null;
+
+function bizSettings(force) {
+  if (_bizCache && !force) return _bizCache;
+  const out = {
+    present: false, bizName: "", target: 0.3, defReorder: 3, packCost: 0,
+    feePct: 0, discPct: 0, cnFee: 0, bdPerKg: 0, wtBuffer: 0,
+    rates: {}, pays: {}, rules: {}, simpleLabel: SIMPLE_METHOD_FALLBACK, partners: [], channels: []
+  };
+  Object.keys(BIZ_DEFAULT_RULES).forEach(function (k) { out.rules[k] = BIZ_DEFAULT_RULES[k]; });
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Settings");
+  if (!sheet || sheet.getLastRow() < 14) {
+    _bizCache = out;
+    return out;
+  }
+  out.present = true;
+  const v = sheet.getRange(1, 1, 50, 15).getValues();
+  const cell = function (r, c) { return v[r - 1][c - 1]; };
+  out.bizName = str(cell(4, 2));
+  out.target = num(cell(5, 2), 0.3);
+  out.defReorder = num(cell(6, 2), 3);
+  out.packCost = num(cell(7, 2), 0);
+  out.feePct = num(cell(10, 2), 0);
+  out.discPct = num(cell(11, 2), 0);
+  out.cnFee = num(cell(12, 2), 0);
+  out.bdPerKg = num(cell(13, 2), 0);
+  out.wtBuffer = num(cell(14, 2), 0);
+  for (let r = 18; r <= 27; r++) {
+    const name = str(cell(r, 1));
+    if (name) out.rates[canonKey(name)] = num(cell(r, 2), 0);
+  }
+  for (let r = 31; r <= 40; r++) {
+    const name = str(cell(r, 1));
+    if (name) out.pays[canonKey(name)] = num(cell(r, 2), 0);
+  }
+  for (let r = 44; r <= 49; r++) {
+    const name = str(cell(r, 1));
+    if (name) out.rules[name] = { sale: num(cell(r, 2), 0), stock: num(cell(r, 3), 0), cogs: num(cell(r, 4), 0) };
+  }
+  if (str(cell(5, 12))) out.simpleLabel = str(cell(5, 12));
+  for (let r = 4; r <= 23; r++) {
+    if (str(cell(r, 13))) out.partners.push(str(cell(r, 13)));
+    if (str(cell(r, 7))) out.channels.push(str(cell(r, 7)));
+  }
+  _bizCache = out;
+  return out;
+}
+
+function rateFor(biz, category) {
+  const k = canonKey(category);
+  return k && biz.rates[k] !== undefined ? biz.rates[k] : 0;
+}
+
+/* ---------------------------------------------------------
+   Product labels used in the sheet dropdowns:  "Name | ID"
+--------------------------------------------------------- */
+function productLabel(p) {
+  return str(p.name).replace(/\|/g, "/") + " | " + str(p.id);
+}
+
+function productMapById() {
+  const map = {};
+  T.products.readAll().forEach(function (r) { map[r.id] = r; });
+  return map;
+}
+
+function idFromLabel(label, byId) {
+  const text = str(label);
+  if (!text) return "";
+  const parts = text.split(" | ").map(function (x) { return x.trim(); });
+  const last = parts[parts.length - 1];
+  if (byId && !byId[last] && parts.length > 1 && byId[parts[0]]) return parts[0];
+  return last;
+}
+
+/* ---------------------------------------------------------
+   Cost model - the same rules as the sheet formulas
+--------------------------------------------------------- */
+function estLanded(product, biz) {
+  /* Products!N : supplier price x (1+fee) x (1-discount) + weight x (1+buffer)/1000 x (rate + BD courier) */
+  if (!product) return 0;
+  return num(product.supplierPrice, 0) * (1 + biz.feePct) * (1 - biz.discPct) +
+    num(product.weightG, 0) * (1 + biz.wtBuffer) / 1000 * (rateFor(biz, product.shipCat) + biz.bdPerKg);
+}
+
+/* one Batch Plan line: every estimated figure (Batch Plan G..AA) */
+function planEstimate(line, product, batch, biz) {
+  const qty = num(line.qty, 0);
+  const full = !(batch && str(batch.method) !== "" && str(batch.method) === biz.simpleLabel);
+  const unit = num(line.unitPrice, 0) > 0 ? num(line.unitPrice, 0) : num(product && product.supplierPrice, 0);
+  const weight = num(line.weightG, 0) > 0 ? num(line.weightG, 0) : num(product && product.weightG, 0);
+  const rate = num(line.ratePerKg, 0) > 0 ? num(line.ratePerKg, 0) : rateFor(biz, product && product.shipCat);
+  const item = unit * qty * (full ? 1 + biz.feePct : 1);
+  const discount = full ? item * biz.discPct : 0;
+  const grams = qty * weight * (full ? 1 + biz.wtBuffer : 1);
+  const intl = grams / 1000 * rate;
+  const cn = full ? biz.cnFee : 0;
+  const bd = full ? grams / 1000 * biz.bdPerKg : 0;
+  const total = item - discount + intl + cn + bd;
+  const sell = num(line.sellPrice, 0) > 0 ? num(line.sellPrice, 0) : num(product && product.price, 0);
+  return {
+    qty: qty, full: full, unit: unit, weight: weight, rate: rate, sell: sell,
+    item: item, discount: discount, grams: grams, intl: intl, cn: cn, bd: bd,
+    shipping: intl + cn + bd, total: total, perPiece: qty > 0 ? total / qty : 0
+  };
+}
+
+/* the figures one purchase has: estimated (plan) and actual (receipt) */
+function purchaseCalc(est, receipt, targetPercent) {
+  const qty = Math.max(1, Math.floor(est.qty || (receipt && receipt.qtyReceived) || 1));
+  const sell = est.sell;
+  function block(item, shipping, discount, perQtyBase) {
+    const total = item + shipping - discount;
+    const per = total / perQtyBase;
+    const profitPer = sell - per;
+    return {
+      item: item, shipping: shipping, discount: discount, total: total, perPiece: per,
+      profitPerPiece: profitPer, profit: profitPer * qty,
+      margin: sell > 0 ? (profitPer / sell) * 100 : 0,
+      roi: per > 0 ? (profitPer / per) * 100 : 0
+    };
+  }
+  const e = block(est.item, est.shipping, est.discount, qty);
+  const hasActual = !!(receipt && num(receipt.productCost, 0) > 0);
+  let a = null;
+  if (hasActual) {
+    const base = num(receipt.qtyReceived, 0) > 0 ? num(receipt.qtyReceived, 0) : qty;
+    a = block(
+      num(receipt.productCost, 0),
+      num(receipt.cnCourier, 0) + num(receipt.intlShipping, 0) + num(receipt.bdCourier, 0),
+      num(receipt.discount, 0), base);
+    if (base !== qty) {
+      /* profit for the pieces really received */
+      a.profit = (sell - a.perPiece) * base;
+    }
+  }
+  const eff = hasActual ? a : e;
+  function pack(b) {
+    return {
+      item: r2(b.item), shipping: r2(b.shipping), discount: r2(b.discount), total: r2(b.total), perPiece: r2(b.perPiece),
+      profit: r2(b.profit), margin: r2(b.margin), roi: r2(b.roi)
+    };
+  }
+  return {
+    qty: qty,
+    hasActual: hasActual,
+    weightKg: r2(est.grams / 1000),
+    expectedSales: r2(sell * qty),
+    est: pack(e),
+    act: hasActual ? pack(a) : null,
+    diff: hasActual ? {
+      item: r2(a.item - e.item), shipping: r2(a.shipping - e.shipping), discount: r2(a.discount - e.discount),
+      total: r2(a.total - e.total), perPiece: r2(a.perPiece - e.perPiece),
+      profit: r2(a.profit - e.profit), margin: r2(a.margin - e.margin), roi: r2(a.roi - e.roi),
+      overrunPct: e.total > 0 ? r2(((a.total - e.total) / e.total) * 100) : 0
+    } : null,
+    cost: { total: r2(eff.total), perPiece: r2(eff.perPiece), shipping: r2(eff.shipping), item: r2(eff.item), discount: r2(eff.discount) },
+    profit: r2(eff.profit),
+    profitPerPiece: r2(eff.profitPerPiece),
+    margin: r2(eff.margin),
+    roi: r2(eff.roi),
+    targetPrice: priceForMargin(eff.perPiece, targetPercent)
+  };
+}
+
+/* ---------------------------------------------------------
+   Ids for rows that have no Record ID yet (typed straight in the sheet)
+--------------------------------------------------------- */
+function rowId(row, prefix) {
+  return str(row.recId) || (prefix + row._row);
+}
+
+function findRowById(table, id, prefix) {
+  const want = str(id);
+  if (!want) return null;
+  return table.find(function (r) { return rowId(r, prefix) === want; });
+}
+
+/* ---------------------------------------------------------
+   Everything the Finance page needs, in ONE read
+--------------------------------------------------------- */
+function financeBundle() {
+  const biz = bizSettings();
+  const products = productMapById();
+  const batches = {};
+  T.batches.readAll().forEach(function (b) { batches[b.batch] = b; });
+  const plans = T.batchPlan.readAll();
+  const receipts = T.purchases.readAll();
+  return { biz: biz, products: products, batches: batches, plans: plans, receipts: receipts };
+}
+
+function purchaseViews(bundle) {
+  const biz = bundle.biz;
+  const used = {};
+  const views = [];
+
+  function receiptsFor(plan) {
+    const id = rowId(plan, "pl");
+    const pid = idFromLabel(plan.product, bundle.products);
+    const mine = bundle.receipts.filter(function (r) {
+      if (used[r._row]) return false;
+      if (str(r.planRef)) return str(r.planRef) === id;
+      return str(r.batch) === str(plan.batch) && idFromLabel(r.product, bundle.products) === pid;
+    });
+    mine.forEach(function (r) { used[r._row] = true; });
+    return mine;
+  }
+
+  bundle.plans.forEach(function (plan) {
+    const pid = idFromLabel(plan.product, bundle.products);
+    const product = bundle.products[pid] || null;
+    const batch = bundle.batches[plan.batch] || null;
+    const mine = receiptsFor(plan);
+    /* a plan line with several receipt rows: add them up */
+    const receipt = mine.length ? mine.reduce(function (s, r) {
+      return {
+        qtyReceived: s.qtyReceived + num(r.qtyReceived, 0), productCost: s.productCost + num(r.productCost, 0),
+        cnCourier: s.cnCourier + num(r.cnCourier, 0), intlShipping: s.intlShipping + num(r.intlShipping, 0),
+        bdCourier: s.bdCourier + num(r.bdCourier, 0), discount: s.discount + num(r.discount, 0),
+        paid: s.paid + num(r.paid, 0), weightKg: s.weightKg + num(r.weightKg, 0), _rows: s._rows.concat([r._row])
+      };
+    }, { qtyReceived: 0, productCost: 0, cnCourier: 0, intlShipping: 0, bdCourier: 0, discount: 0, paid: 0, weightKg: 0, _rows: [] }) : null;
+    const est = planEstimate(plan, product, batch, biz);
+    const targetPct = (product && num(product.targetMargin, 0)) || biz.target * 100;
+    const calc = purchaseCalc(est, receipt, targetPct);
+    let status = canonKey(plan.lineStatus);
+    if (PURCHASE_STATUSES.indexOf(status) === -1) status = receipt && receipt.qtyReceived > 0 ? "received" : "planned";
+    const total = calc.hasActual ? calc.act.total : calc.est.total;
+    const paid = receipt ? receipt.paid : 0;
+    views.push({
+      id: rowId(plan, "pl"),
+      date: batch ? (str(batch.orderDate) || "") : "",
+      batch: str(plan.batch),
+      supplier: batch ? str(batch.supplier) : "",
+      productId: pid, product: product ? str(product.name) : str(plan.product),
+      qty: calc.qty, sellPrice: est.sell,
+      unitCost: num(plan.unitPrice, 0), weightG: num(plan.weightG, 0), ratePerKg: num(plan.ratePerKg, 0),
+      unitActual: receipt && receipt.productCost > 0 ? r2(receipt.productCost / Math.max(1, receipt.qtyReceived || calc.qty)) : 0,
+      shippingActual: receipt ? r2(receipt.cnCourier + receipt.intlShipping + receipt.bdCourier) : 0,
+      discountActual: receipt ? r2(receipt.discount) : 0,
+      qtyReceived: receipt ? receipt.qtyReceived : 0,
+      paid: r2(paid), due: r2(Math.max(0, total - paid)),
+      status: status, notes: str(plan.notes), calc: calc, fromSheetRow: plan._row
+    });
+  });
+
+  /* receipts typed in the sheet with no plan line */
+  bundle.receipts.forEach(function (r) {
+    if (used[r._row]) return;
+    const pid = idFromLabel(r.product, bundle.products);
+    const product = bundle.products[pid] || null;
+    const qty = Math.max(1, num(r.qtyReceived, 1));
+    const est = { qty: qty, sell: num(product && product.price, 0), item: num(r.productCost, 0), shipping: num(r.cnCourier, 0) + num(r.intlShipping, 0) + num(r.bdCourier, 0), discount: num(r.discount, 0), grams: num(r.weightKg, 0) * 1000 };
+    const calc = purchaseCalc(est, r, (product && num(product.targetMargin, 0)) || biz.target * 100);
+    const total = calc.hasActual ? calc.act.total : calc.est.total;
+    views.push({
+      id: "pr" + r._row, date: str(r.date), batch: str(r.batch), supplier: "",
+      productId: pid, product: product ? str(product.name) : str(r.product),
+      qty: qty, sellPrice: est.sell, unitCost: 0, weightG: 0, ratePerKg: 0,
+      unitActual: r.productCost > 0 ? r2(r.productCost / qty) : 0,
+      shippingActual: r2(est.shipping), discountActual: r2(est.discount), qtyReceived: num(r.qtyReceived, 0),
+      paid: num(r.paid, 0), due: r2(Math.max(0, total - num(r.paid, 0))),
+      status: num(r.qtyReceived, 0) > 0 ? "received" : "ordered", notes: str(r.notes), calc: calc, receiptOnly: true
+    });
+  });
+  return views;
+}
+
+/* actual average landed cost per piece for one product (Products!P) */
+function actualAvgCost(productId, receipts, byId) {
+  let qty = 0;
+  let total = 0;
+  receipts.forEach(function (r) {
+    if (idFromLabel(r.product, byId) !== productId) return;
+    qty += num(r.qtyReceived, 0);
+    total += num(r.productCost, 0) + num(r.cnCourier, 0) + num(r.intlShipping, 0) + num(r.bdCourier, 0) - num(r.discount, 0);
+  });
+  return qty > 0 ? total / qty : null;
+}
+
+/* keep the shop's "Cost Price" equal to the real landed cost once goods have arrived */
+function recomputeProductCosts() {
+  if (!T.purchases.exists()) return 0;
+  const byId = productMapById();
+  const receipts = T.purchases.readAll(true);
+  const ids = {};
+  receipts.forEach(function (r) {
+    const id = idFromLabel(r.product, byId);
+    if (id && byId[id]) ids[id] = true;
+  });
+  let changed = 0;
+  Object.keys(ids).forEach(function (id) {
+    const avg = actualAvgCost(id, receipts, byId);
+    if (avg === null) return;
+    const rounded = r2(avg);
+    if (Math.abs(num(byId[id].costPrice, 0) - rounded) > 0.004) {
+      T.products.update(byId[id]._row, { costPrice: rounded });
+      changed++;
+    }
+  });
+  if (changed) bumpVersion("catalog");
+  return changed;
+}
+
+/* ---------------------------------------------------------
+   Sales (the Sales Log tab) - same rules as its formulas
+--------------------------------------------------------- */
+function saleCalc(rows, bizArg, productsArg, receiptsArg) {
+  const biz = bizArg || bizSettings();
+  const byId = productsArg || productMapById();
+  const receipts = receiptsArg || (T.purchases.exists() ? T.purchases.readAll() : []);
+  const unitCostCache = {};
+  function unitCost(pid) {
+    if (!pid) return 0;
+    if (unitCostCache[pid] !== undefined) return unitCostCache[pid];
+    const avg = actualAvgCost(pid, receipts, byId);
+    const cp = byId[pid] ? num(byId[pid].costPrice, 0) : 0;
+    unitCostCache[pid] = avg !== null ? avg : (cp > 0 ? cp : estLanded(byId[pid], biz));
+    return unitCostCache[pid];
+  }
+  const seenOrder = {};
+  return rows.map(function (r) {
+    const status = str(r.status) || "Delivered";
+    const rule = biz.rules[status] || { sale: 0, stock: 0, cogs: 0 };
+    const pid = idFromLabel(r.product, byId);
+    const qty = num(r.qty, 0);
+    const revenue = rule.sale * (qty * num(r.unitPrice, 0) - num(r.discount, 0) + num(r.delivCharged, 0));
+    const cogs = qty * unitCost(pid) * rule.cogs;
+    const fee = revenue * (biz.pays[canonKey(r.payMethod)] || 0);
+    let packaging = 0;
+    if (rule.sale === 1) {
+      const oid = str(r.orderId);
+      if (!oid) packaging = biz.packCost;
+      else if (!seenOrder[oid]) packaging = biz.packCost;
+    }
+    if (str(r.orderId)) seenOrder[str(r.orderId)] = true;
+    const net = revenue - cogs - fee - packaging - num(r.delivCost, 0);
+    return {
+      row: r, status: status, productId: pid, revenue: revenue, cogs: cogs, fee: fee, packaging: packaging,
+      delivery: num(r.delivCost, 0), net: net, sold: qty * rule.sale, stockOut: qty * rule.stock, rule: rule
+    };
+  });
+}
+
+function salesSummary(calcs, expenses, periodFrom, periodTo) {
+  function inPeriod(c) {
+    const d = str(c.row.date);
+    if (!d) return !periodFrom && !periodTo;
+    if (periodFrom && d < periodFrom) return false;
+    if (periodTo && d > periodTo) return false;
+    return true;
+  }
+  const list = calcs.filter(inPeriod);
+  const exp = expenses.filter(function (e) {
+    const d = str(e.date);
+    if (!d) return !periodFrom && !periodTo;
+    if (periodFrom && d < periodFrom) return false;
+    if (periodTo && d > periodTo) return false;
+    return true;
+  });
+  const t = { revenue: 0, cogs: 0, fees: 0, packaging: 0, delivery: 0, expenses: 0, units: 0, pending: 0, orders: 0 };
+  const channels = {};
+  const products = {};
+  const orderIds = {};
+  list.forEach(function (c) {
+    t.revenue += c.revenue; t.cogs += c.cogs; t.fees += c.fee; t.packaging += c.packaging; t.delivery += c.delivery;
+    t.units += c.sold;
+    if (c.status === "Pending") t.pending += c.revenue;
+    if (c.rule.sale === 1 && str(c.row.orderId)) orderIds[str(c.row.orderId)] = true;
+    const ch = str(c.row.channel) || "(no channel)";
+    const e = channels[ch] || (channels[ch] = { channel: ch, revenue: 0, units: 0, net: 0 });
+    e.revenue += c.revenue; e.units += c.sold; e.net += c.net;
+    if (c.productId) {
+      const p = products[c.productId] || (products[c.productId] = { productId: c.productId, name: str(c.row.product).split(" | ")[0], units: 0, revenue: 0, net: 0 });
+      p.units += c.sold; p.revenue += c.revenue; p.net += c.net;
+    }
+  });
+  exp.forEach(function (e) { t.expenses += num(e.amount, 0); });
+  t.orders = Object.keys(orderIds).length;
+  const gross = t.revenue - t.cogs;
+  const net = gross - t.fees - t.packaging - t.delivery - t.expenses;
+  Object.keys(t).forEach(function (k) { t[k] = r2(t[k]); });
+  return {
+    revenue: t.revenue, cogs: t.cogs, grossProfit: r2(gross), fees: t.fees, packaging: t.packaging,
+    delivery: t.delivery, expenses: t.expenses, netProfit: r2(net), units: t.units, orders: t.orders,
+    pendingCash: t.pending, margin: t.revenue > 0 ? r2((net / t.revenue) * 100) : 0,
+    byChannel: Object.keys(channels).map(function (k) { const e = channels[k]; return { channel: e.channel, revenue: r2(e.revenue), units: e.units, net: r2(e.net) }; })
+      .sort(function (a, b) { return b.revenue - a.revenue; }),
+    topProducts: Object.keys(products).map(function (k) { const e = products[k]; return { productId: e.productId, name: e.name, units: e.units, revenue: r2(e.revenue), net: r2(e.net) }; })
+      .sort(function (a, b) { return b.net - a.net; }).slice(0, 8)
+  };
+}
+
+/* ---------------------------------------------------------
+   Read everything the Finance page needs in ONE call
+--------------------------------------------------------- */
+function financeReady() {
+  return T.salesLog.exists() && T.batchPlan.exists() && T.purchases.exists() && T.expenses.exists() && T.investments.exists() && T.batches.exists();
+}
+
+function financeData(body) {
+  requirePerm("finance.view");
+  if (!financeReady()) {
+    return { success: true, ready: false, message: "The Business Manager tabs (Sales Log, Batches, Batch Plan, Purchases, Expenses, Investments) are not in this spreadsheet yet.",
+      purchases: [], expenses: [], investments: [], summary: null, categories: EXPENSE_CATEGORIES, targetMarginDefault: CONFIG.TARGET_MARGIN_DEFAULT, canEdit: can("finance.edit") };
+  }
+  /* bring the Sales Log up to date with the store orders before reading it */
+  try { bizSyncIfDirty(); } catch (error) { logError("bizSync", error); }
+
+  const bundle = financeBundle();
+  const purchases = purchaseViews(bundle).sort(function (a, b) {
+    return str(b.date).localeCompare(str(a.date)) || str(b.batch).localeCompare(str(a.batch));
+  });
+  const expenses = T.expenses.readAll(true).map(function (r) {
+    return { id: rowId(r, "ex"), date: r.date, category: r.category, description: r.description, amount: num(r.amount, 0), notes: r.notes, batch: r.batch, paidFrom: r.paidFrom };
+  }).sort(function (a, b) { return str(b.date).localeCompare(str(a.date)); });
+  const investments = T.investments.readAll(true).map(function (r) {
+    return { id: rowId(r, "in"), date: r.date, partner: r.partner, kind: canonKey(r.kind) === "withdrawal" ? "withdrawal" : "investment", amount: num(r.amount, 0), notes: r.notes };
+  }).sort(function (a, b) { return str(b.date).localeCompare(str(a.date)); });
+  const summary = financeSummary(purchases, expenses, investments, bundle);
+  return {
+    success: true,
+    ready: true,
+    purchases: purchases,
+    expenses: expenses,
+    investments: investments,
+    summary: summary,
+    categories: bundle.biz.present ? expenseCategories() : EXPENSE_CATEGORIES,
+    batches: Object.keys(bundle.batches),
+    partners: bundle.biz.partners,
+    targetMarginDefault: Math.round(bundle.biz.target * 100) || CONFIG.TARGET_MARGIN_DEFAULT,
+    canEdit: can("finance.edit")
+  };
+}
+
+function expenseCategories() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Settings");
+  if (!sheet) return EXPENSE_CATEGORIES;
+  const vals = sheet.getRange(4, 11, 20, 1).getValues().map(function (r) { return str(r[0]); }).filter(Boolean);
+  return vals.length ? vals : EXPENSE_CATEGORIES;
+}
+
+function financeSummary(purchases, expenses, investments, bundle) {
+  const live = purchases.filter(function (p) { return p.status === "ordered" || p.status === "received"; });
+  const planned = purchases.filter(function (p) { return p.status === "planned"; });
+
+  const partners = {};
+  let invested = 0;
+  investments.forEach(function (i) {
+    const name = i.partner || "Unnamed";
+    /* "Rafi", "rafi" and " RAFI " are the same partner */
+    const key = name.trim().toLowerCase();
+    const entry = partners[key] || (partners[key] = { partner: name.trim(), invested: 0, withdrawn: 0 });
+    if (i.kind === "withdrawal") { entry.withdrawn += i.amount; invested -= i.amount; }
+    else { entry.invested += i.amount; invested += i.amount; }
+  });
+  const partnerList = Object.keys(partners).map(function (k) {
+    const e = partners[k];
+    return { partner: e.partner, invested: r2(e.invested), withdrawn: r2(e.withdrawn), net: r2(e.invested - e.withdrawn) };
+  });
+  const netTotal = partnerList.reduce(function (s, e) { return s + e.net; }, 0);
+  partnerList.forEach(function (e) { e.share = netTotal > 0 ? r2((e.net / netTotal) * 100) : 0; });
+
+  function totals(list) {
+    const t = { lines: list.length, units: 0, productCost: 0, shipping: 0, discount: 0, total: 0, weightKg: 0, expectedSales: 0, expectedProfit: 0, paid: 0, due: 0 };
+    list.forEach(function (p) {
+      t.units += p.calc.qty;
+      t.productCost += p.calc.cost.item;
+      t.shipping += p.calc.cost.shipping;
+      t.discount += p.calc.cost.discount;
+      t.total += p.calc.cost.total;
+      t.weightKg += p.calc.weightKg;
+      t.expectedSales += p.calc.expectedSales;
+      t.expectedProfit += p.calc.profit;
+      t.paid += p.paid;
+      t.due += p.due;
+    });
+    Object.keys(t).forEach(function (k) { t[k] = r2(t[k]); });
+    t.margin = t.expectedSales > 0 ? r2((t.expectedProfit / t.expectedSales) * 100) : 0;
+    t.roi = t.total > 0 ? r2((t.expectedProfit / t.total) * 100) : 0;
+    t.shippingPct = t.total > 0 ? r2((t.shipping / t.total) * 100) : 0;
+    t.shippingPerKg = t.weightKg > 0 ? r2(t.shipping / t.weightKg) : 0;
+    return t;
+  }
+
+  /* estimated vs actual, only for lines that already have the real receipt */
+  const withActual = live.filter(function (p) { return p.calc.hasActual; });
+  const compare = {
+    lines: withActual.length,
+    estimatedTotal: r2(withActual.reduce(function (s, p) { return s + p.calc.est.total; }, 0)),
+    actualTotal: r2(withActual.reduce(function (s, p) { return s + p.calc.act.total; }, 0)),
+    estimatedProfit: r2(withActual.reduce(function (s, p) { return s + p.calc.est.profit; }, 0)),
+    actualProfit: r2(withActual.reduce(function (s, p) { return s + p.calc.act.profit; }, 0))
+  };
+  compare.extraCost = r2(compare.actualTotal - compare.estimatedTotal);
+  compare.profitChange = r2(compare.actualProfit - compare.estimatedProfit);
+
+  function best(list, pick, highest) {
+    if (!list.length) return null;
+    let chosen = list[0];
+    list.forEach(function (p) {
+      if (highest ? pick(p) > pick(chosen) : pick(p) < pick(chosen)) chosen = p;
+    });
+    return { product: chosen.product, batch: chosen.batch, value: r2(pick(chosen)) };
+  }
+
+  const expenseTotal = r2(expenses.reduce(function (s, e) { return s + e.amount; }, 0));
+  const byCategory = {};
+  expenses.forEach(function (e) { byCategory[e.category || "Other"] = (byCategory[e.category || "Other"] || 0) + e.amount; });
+  const purchaseTotals = totals(live);
+  const expectedNet = r2(purchaseTotals.expectedProfit - expenseTotal);
+
+  /* real sales */
+  const salesRows = T.salesLog.readAll();
+  const calcs = saleCalc(salesRows, bundle.biz, bundle.products, bundle.receipts);
+  const monthStart = todayStr().slice(0, 8) + "01";
+  const allTime = salesSummary(calcs, expenses.map(function (e) { return { date: e.date, amount: e.amount }; }), "", "");
+  const thisMonth = salesSummary(calcs, expenses.map(function (e) { return { date: e.date, amount: e.amount }; }), monthStart, "");
+  partnerList.forEach(function (e) {
+    e.profitShare = r2(allTime.netProfit * (e.share / 100));
+    e.netWithProfit = r2(e.net + e.profitShare);
+  });
+
+  /* stock on hand */
+  const stock = { pieces: 0, valueCost: 0, valueSell: 0 };
+  Object.keys(bundle.products).forEach(function (id) {
+    const p = bundle.products[id];
+    const pieces = Math.max(0, num(p.stock, 0));
+    const cost = num(p.costPrice, 0) || estLanded(p, bundle.biz);
+    stock.pieces += pieces;
+    stock.valueCost += pieces * cost;
+    stock.valueSell += pieces * num(p.price, 0);
+  });
+  stock.valueCost = r2(stock.valueCost); stock.valueSell = r2(stock.valueSell);
+
+  /* estimated cash: delivered sales only, like the sheet's Dashboard */
+  const deliveredRevenue = calcs.filter(function (c) { return c.status === "Delivered"; }).reduce(function (s, c) { return s + c.revenue - c.fee; }, 0);
+  const deliveryPaid = calcs.reduce(function (s, c) { return s + c.delivery; }, 0);
+  const paidSuppliers = bundle.receipts.reduce(function (s, r) { return s + num(r.paid, 0); }, 0);
+  const cash = r2(invested + deliveredRevenue - deliveryPaid - paidSuppliers - expenseTotal);
+
+  partnerList.forEach(function () { /* order kept */ });
+
+  return {
+    investment: { total: r2(invested), partners: partnerList },
+    purchases: purchaseTotals,
+    planned: totals(planned),
+    compare: compare,
+    expenses: { total: expenseTotal, byCategory: Object.keys(byCategory).map(function (k) { return { category: k, amount: r2(byCategory[k]) }; }) },
+    sales: { allTime: allTime, thisMonth: thisMonth },
+    stock: stock,
+    highlights: {
+      highestProfit: best(live, function (p) { return p.calc.profit; }, true),
+      highestMargin: best(live, function (p) { return p.calc.margin; }, true),
+      lowestMargin: best(live, function (p) { return p.calc.margin; }, false),
+      heaviest: best(live, function (p) { return p.calc.weightKg; }, true),
+      biggestOverrun: best(withActual, function (p) { return p.calc.diff.overrunPct; }, true)
+    },
+    net: {
+      expectedProfit: purchaseTotals.expectedProfit,
+      expenses: expenseTotal,
+      expectedNetProfit: expectedNet,
+      realNetProfit: allTime.netProfit,
+      cashEstimate: cash,
+      /* money still available for stock = invested - paid to suppliers - small expenses */
+      fundsLeft: r2(invested - purchaseTotals.paid - expenseTotal)
+    }
+  };
+}
+
+/* ---------------------------------------------------------
+   Purchases  (= a Batch Plan line + its receipt in Purchases)
+--------------------------------------------------------- */
+function cleanDay(value, label) {
+  const day = clip(value, 10) || todayStr();
+  if (!parseDay(day)) fail((label || "Date") + " must look like 2026-12-31.");
+  return day;
+}
+
+const BATCH_STATUS_FOR = { planned: "Planning", ordered: "Ordered", received: "Received", cancelled: "Closed" };
+
+function ensureBatch(batchId, supplier, day, status) {
+  const existing = T.batches.findBy("batch", batchId);
+  if (existing) {
+    const patch = {};
+    if (supplier && !str(existing.supplier)) patch.supplier = supplier;
+    if (day && !str(existing.orderDate)) patch.orderDate = day;
+    if (status === "received" && canonKey(existing.status) !== "received" && canonKey(existing.status) !== "closed") {
+      /* Batches.Status stays yours; only fill an empty one */
+    }
+    if (!str(existing.status)) patch.status = BATCH_STATUS_FOR[status] || "Planning";
+    if (!str(existing.method)) patch.method = "Full model";
+    if (Object.keys(patch).length) T.batches.update(existing._row, patch);
+    return existing;
+  }
+  T.batches.append({
+    batch: batchId, description: batchId === "Unbatched" ? "Purchases without a batch" : "Added from admin",
+    supplier: supplier || "", orderDate: day || "", status: BATCH_STATUS_FOR[status] || "Planning", method: "Full model"
+  });
+  return T.batches.findBy("batch", batchId);
+}
+
+/* a product that is not in the shop yet becomes an inactive, hidden "Idea" row */
+function ensureProductForPurchase(p, byId) {
+  const id = clip(p.productId, 60);
+  if (id && byId[id]) return byId[id];
+  const name = clip(p.product, 140);
+  if (!name) fail("Choose or type a product.");
+  const dup = Object.keys(byId).map(function (k) { return byId[k]; }).filter(function (x) { return canonKey(x.name) === canonKey(name); })[0];
+  if (dup) return dup;
+  const newId = "ps-" + uid("").slice(0, 7);
+  const record = buildProductRecord({
+    name: name, price: num(p.sellPrice, 0), stock: 0, status: "inactive", images: [], weightG: num(p.weightG, 0),
+    supplierPrice: num(p.unitCost, 0), costPrice: 0
+  }, null);
+  record.id = newId;
+  record.status = "Idea";
+  record.visibility = "hidden";
+  record.createdAt = nowStr();
+  record.updatedAt = nowStr();
+  T.products.append(record);
+  bumpVersion("catalog");
+  logActivity("product.create", newId, name + " (from purchase)");
+  const row = T.products.findBy("id", newId);
+  byId[newId] = row;
+  return row;
+}
+
+function purchaseSave(body) {
+  requirePerm("finance.edit");
+  if (!financeReady()) fail("The Business Manager tabs are not in this spreadsheet yet.", "missing_tab");
+  const p = body.purchase || {};
+  const qty = Math.floor(num(p.qty, 0));
+  if (qty < 1 || qty > 100000) fail("Quantity must be 1 or more.");
+  if (!clip(p.product, 120) && !str(p.productId)) fail("Choose or type a product.");
+  const status = PURCHASE_STATUSES.indexOf(str(p.status)) === -1 ? "planned" : str(p.status);
+  const num0 = function (v, label) { return moneyIn(v, label); };
+  const input = {
+    day: cleanDay(p.date), batch: clip(p.batch, 40) || "Unbatched", supplier: clip(p.supplier, 80),
+    sellPrice: num0(p.sellPrice, "Sell price"), unitCost: num0(p.unitCost, "Unit cost"),
+    weightG: num0(p.weightG, "Weight"), ratePerKg: num0(p.ratePerKg, "Shipping rate"),
+    unitActual: num0(p.unitActual, "Actual unit cost"), shippingActual: num0(p.shippingActual, "Actual shipping"),
+    discountActual: num0(p.discountActual, "Discount"), paid: num0(p.paid, "Paid"), notes: clip(p.notes, 400)
+  };
+  return withLock(function () {
+    const byId = productMapById();
+    const product = ensureProductForPurchase(p, byId);
+    const label = productLabel(product);
+    ensureBatch(input.batch, input.supplier, input.day, status);
+
+    let plan = str(p.id) ? findRowById(T.batchPlan, p.id, "pl") : null;
+    if (str(p.id) && !plan && !/^pr\d+$/.test(str(p.id))) fail("This purchase no longer exists.", "not_found");
+    const planId = plan ? rowId(plan, "pl") : uid("pl");
+    const planRecord = {
+      batch: input.batch, product: label, qty: qty,
+      unitPrice: input.unitCost > 0 ? input.unitCost : "", sellPrice: input.sellPrice > 0 ? input.sellPrice : "",
+      weightG: input.weightG > 0 ? input.weightG : "", ratePerKg: input.ratePerKg > 0 ? input.ratePerKg : "",
+      lineStatus: status, notes: input.notes, recId: planId
+    };
+    if (plan) T.batchPlan.update(plan._row, planRecord); else T.batchPlan.append(planRecord);
+
+    /* receipt */
+    const hasActual = input.unitActual > 0 || input.shippingActual > 0 || input.discountActual > 0 || input.paid > 0;
+    const mine = T.purchases.readAll(true).filter(function (r) {
+      return str(r.planRef) === planId || (/^pr\d+$/.test(str(p.id)) && ("pr" + r._row) === str(p.id));
+    });
+    if (hasActual || status === "received") {
+      const old = mine[0];
+      const cn = old ? num(old.cnCourier, 0) : 0;
+      const bd = old ? num(old.bdCourier, 0) : 0;
+      const receipt = {
+        batch: input.batch, date: input.day, product: label,
+        qtyReceived: status === "received" ? qty : 0,
+        productCost: r2(input.unitActual * qty),
+        cnCourier: cn || "", bdCourier: bd || "",
+        intlShipping: Math.max(0, r2(input.shippingActual - cn - bd)) || "",
+        discount: input.discountActual || "", paid: input.paid || "", planRef: planId
+      };
+      if (old) {
+        T.purchases.update(old._row, receipt);
+        mine.slice(1).forEach(function (extra) { T.purchases.remove(extra._row); });
+      } else {
+        T.purchases.append(Object.assign({ orderCode: "", notes: "" }, receipt));
+      }
+    } else {
+      mine.forEach(function (r) { T.purchases.remove(r._row); });
+    }
+    recomputeProductCosts();
+    bizReconcileStock("purchase");
+    logActivity(plan ? "purchase.update" : "purchase.create", product.name, input.batch + " x" + qty);
+    return { success: true, id: planId };
+  });
+}
+
+function purchaseDelete(body) {
+  requirePerm("finance.edit");
+  if (!financeReady()) fail("The Business Manager tabs are not in this spreadsheet yet.", "missing_tab");
+  return withLock(function () {
+    const id = str(body.id);
+    let name = "";
+    let batch = "";
+    const plan = findRowById(T.batchPlan, id, "pl");
+    if (plan) {
+      const planId = rowId(plan, "pl");
+      name = str(plan.product);
+      batch = str(plan.batch);
+      T.purchases.readAll(true).filter(function (r) { return str(r.planRef) === planId; }).forEach(function (r) { T.purchases.remove(r._row); });
+      T.batchPlan.remove(plan._row);
+    } else if (/^pr\d+$/.test(id)) {
+      const row = T.purchases.readAll(true).filter(function (r) { return ("pr" + r._row) === id; })[0];
+      if (!row) fail("Purchase not found.", "not_found");
+      name = str(row.product); batch = str(row.batch);
+      T.purchases.remove(row._row);
+    } else {
+      fail("Purchase not found.", "not_found");
+    }
+    recomputeProductCosts();
+    bizReconcileStock("purchase");
+    logActivity("purchase.delete", name, batch);
+    return { success: true };
+  });
+}
+
+/* "Goods arrived": the plan line becomes received, a receipt row is written
+   (from the estimate when you have no real numbers yet) and the stock goes up */
+function purchaseReceive(body) {
+  requirePerm("finance.edit");
+  if (!financeReady()) fail("The Business Manager tabs are not in this spreadsheet yet.", "missing_tab");
+  return withLock(function () {
+    const bundle = financeBundle();
+    const view = purchaseViews(bundle).filter(function (v) { return v.id === str(body.id); })[0];
+    if (!view) fail("Purchase not found.", "not_found");
+    const plan = findRowById(T.batchPlan, body.id, "pl");
+    if (!plan) fail("Only planned purchases can be marked received here.", "bad_request");
+    const planId = rowId(plan, "pl");
+    const byId = bundle.products;
+    const product = byId[view.productId];
+    const est = planEstimate(plan, product, bundle.batches[plan.batch] || null, bundle.biz);
+    const old = T.purchases.readAll(true).filter(function (r) { return str(r.planRef) === planId; })[0];
+    const label = product ? productLabel(product) : str(plan.product);
+    if (old) {
+      T.purchases.update(old._row, { qtyReceived: view.qty, planRef: planId });
+    } else {
+      T.purchases.append({
+        batch: str(plan.batch), date: todayStr(), orderCode: "", product: label, qtyReceived: view.qty,
+        productCost: r2(est.item), cnCourier: r2(est.cn) || "", intlShipping: r2(est.intl) || "", bdCourier: r2(est.bd) || "",
+        discount: r2(est.discount) || "", paid: "", notes: "from estimate - update with the real receipt", planRef: planId
+      });
+    }
+    T.batchPlan.update(plan._row, { lineStatus: "received", recId: planId });
+    recomputeProductCosts();
+    bizReconcileStock("purchase");
+    const costRow = product ? T.products.findBy("id", product.id) : null;
+    logActivity("purchase.receive", view.product, "x" + view.qty);
+    return { success: true, applied: !!costRow, costPerPiece: costRow ? num(costRow.costPrice, 0) : 0 };
+  });
+}
+
+/* ---------------------------------------------------------
+   Expenses and partner investment
+--------------------------------------------------------- */
+function expenseSave(body) {
+  requirePerm("finance.edit");
+  if (!T.expenses.exists()) fail("The Expenses tab is not in this spreadsheet yet.", "missing_tab");
+  const e = body.expense || {};
+  const amount = moneyIn(e.amount, "Amount");
+  if (amount <= 0) fail("Enter the amount.");
+  const record = {
+    date: cleanDay(e.date),
+    category: clip(e.category, 60) || "Other",
+    description: clip(e.description, 120),
+    amount: amount,
+    notes: clip(e.notes, 300)
+  };
+  if (str(e.batch)) record.batch = clip(e.batch, 40);
+  if (str(e.paidFrom)) record.paidFrom = clip(e.paidFrom, 30);
+  if (!record.description) fail("Write what it was for.");
+  return withLock(function () {
+    const existing = str(e.id) ? findRowById(T.expenses, e.id, "ex") : null;
+    if (str(e.id) && !existing) fail("This expense no longer exists.", "not_found");
+    if (existing) {
+      record.recId = rowId(existing, "ex");
+      T.expenses.update(existing._row, record);
+    } else {
+      record.recId = uid("ex");
+      T.expenses.append(record);
+    }
+    logActivity(existing ? "expense.update" : "expense.create", record.description, String(amount));
+    return { success: true };
+  });
+}
+
+function expenseDelete(body) {
+  requirePerm("finance.edit");
+  if (!T.expenses.exists()) fail("The Expenses tab is not in this spreadsheet yet.", "missing_tab");
+  return withLock(function () {
+    const row = findRowById(T.expenses, body.id, "ex");
+    if (!row) fail("Expense not found.", "not_found");
+    T.expenses.remove(row._row);
+    logActivity("expense.delete", row.description, "");
+    return { success: true };
+  });
+}
+
+function investmentSave(body) {
+  requirePerm("finance.edit");
+  if (!T.investments.exists()) fail("The Investments tab is not in this spreadsheet yet.", "missing_tab");
+  const i = body.investment || {};
+  const amount = moneyIn(i.amount, "Amount");
+  if (amount <= 0) fail("Enter the amount.");
+  const partner = clip(i.partner, 40);
+  if (!partner) fail("Write the partner's name.");
+  const record = {
+    date: cleanDay(i.date),
+    partner: partner,
+    kind: str(i.kind) === "withdrawal" ? "Withdrawal" : "Investment",
+    amount: amount,
+    notes: clip(i.notes, 300)
+  };
+  return withLock(function () {
+    const existing = str(i.id) ? findRowById(T.investments, i.id, "in") : null;
+    if (str(i.id) && !existing) fail("This entry no longer exists.", "not_found");
+    if (existing) {
+      record.recId = rowId(existing, "in");
+      T.investments.update(existing._row, record);
+    } else {
+      record.recId = uid("in");
+      T.investments.append(record);
+    }
+    logActivity(existing ? "investment.update" : "investment.create", partner, record.kind + " " + amount);
+    return { success: true };
+  });
+}
+
+function investmentDelete(body) {
+  requirePerm("finance.edit");
+  if (!T.investments.exists()) fail("The Investments tab is not in this spreadsheet yet.", "missing_tab");
+  return withLock(function () {
+    const row = findRowById(T.investments, body.id, "in");
+    if (!row) fail("Entry not found.", "not_found");
+    T.investments.remove(row._row);
+    logActivity("investment.delete", row.partner, "");
+    return { success: true };
+  });
+}
+
+/* ---------------------------------------------------------
+   Price calculator: cost + shipping in, selling prices out
+--------------------------------------------------------- */
+function priceCalc(body) {
+  requirePerm("finance.view");
+  const qty = Math.max(1, Math.floor(num(body.qty, 1)));
+  const unit = moneyIn(body.unitCost, "Unit cost");
+  const weight = moneyIn(body.weightG, "Weight");
+  const rate = moneyIn(body.ratePerKg, "Shipping rate");
+  const shipping = (weight / 1000) * rate;
+  const perPiece = unit + shipping;
+  const margin = Math.min(95, Math.max(0, num(body.targetMargin, CONFIG.TARGET_MARGIN_DEFAULT)));
+  const sell = num(body.sellPrice, 0);
+  const out = {
+    success: true,
+    shippingPerPiece: r2(shipping),
+    costPerPiece: r2(perPiece),
+    totalCost: r2(perPiece * qty),
+    targetPrice: priceForMargin(perPiece, margin)
+  };
+  if (sell > 0) {
+    out.profitPerPiece = r2(sell - perPiece);
+    out.margin = r2(((sell - perPiece) / sell) * 100);
+    out.roi = perPiece > 0 ? r2(((sell - perPiece) / perPiece) * 100) : 0;
+    out.totalProfit = r2((sell - perPiece) * qty);
+  }
+  return out;
+}
+/* =========================================================
+   BUSINESS SYNC  -  keeps the store and the business tabs
+   of the spreadsheet saying the same thing.
+
+   1. Store orders  -> Sales Log   (one row per product in an order)
+   2. Purchases + manual Sales Log rows -> product stock
+   3. Real purchase costs -> product "Cost Price"
+   4. Typing in the sheet -> storefront / admin show it at once
+      (an installable edit trigger clears the caches)
+
+   Rows made from store orders have Source = "Website order" or
+   "Form order". The store owns those rows; you own the
+   "Delivery Cost You Paid" and "Notes" cells on them.
+========================================================= */
+
+const BIZ_SYNC_SOURCES = ["Website order", "Form order"];
+const SALES_STATUS_FOR = {
+  New: "Pending", Confirmed: "Pending", Processing: "Pending", Shipped: "Pending",
+  Delivered: "Delivered", Cancelled: "Cancelled", Returned: "Returned"
+};
+const SALES_PAY_FOR = { "cash on delivery": "Cash on Delivery", bkash: "bKash", pickup: "Cash in hand", nagad: "Nagad" };
+
+function logError(tag, error) {
+  try { console.error(tag + ": " + (error && error.stack ? error.stack : String(error))); } catch (e) { /* ignore */ }
+}
+
+function markBizDirty() {
+  try { setProp("PS_BIZ_DIRTY", String(new Date().getTime())); } catch (error) { /* best effort */ }
+}
+
+function bizIsDirty() {
+  return Number(getProp("PS_BIZ_DIRTY", "0")) > Number(getProp("PS_BIZ_SYNCED", "0"));
+}
+
+function bizReady() {
+  return T.salesLog.exists();
+}
+
+/* ---------------------------------------------------------
+   1. Store orders -> Sales Log
+--------------------------------------------------------- */
+function desiredSalesRows(byId) {
+  const orders = T.orders.readAll(true);
+  const out = [];
+  orders.forEach(function (row) {
+    if (!str(row.orderId)) return;
+    if (boolOf(row.trashed, false)) return;
+    const status = SALES_STATUS_FOR[row.status || CONFIG.DEFAULT_STATUS] || "Pending";
+    const source = str(row.source) === "form" ? "Form order" : "Website order";
+    const pay = SALES_PAY_FOR[canonKey(row.payment)] || str(row.payment);
+    let items = orderItems(row);
+    const day = dayOf(row.timestamp) || todayStr();
+    if (!items.length) {
+      /* a Google Form answer with no item detail: one row for the whole order */
+      const qty = Math.max(1, num(row.quantity, 1));
+      const total = num(row.total, 0);
+      out.push({
+        syncKey: row.orderId + "#0", date: day, orderId: row.orderId, channel: "Website", customer: str(row.name),
+        product: str(row.products) || "(order)", qty: qty, unitPrice: qty > 0 ? r2(total / qty) : 0,
+        discount: 0, delivCharged: 0, payMethod: pay, status: status, source: source
+      });
+      return;
+    }
+    items.forEach(function (item, index) {
+      const p = byId[item.id];
+      out.push({
+        syncKey: row.orderId + "#" + index, date: day, orderId: row.orderId, channel: "Website", customer: str(row.name),
+        product: p ? productLabel(p) : (str(item.name) + " | " + str(item.id)),
+        qty: item.qty, unitPrice: item.price,
+        discount: index === 0 ? num(row.discount, 0) : 0,
+        delivCharged: index === 0 ? num(row.deliveryCharge, 0) : 0,
+        payMethod: pay, status: status, source: source
+      });
+    });
+  });
+  return out;
+}
+
+const SALES_OWNED = ["date", "orderId", "channel", "customer", "product", "qty", "unitPrice", "discount", "delivCharged", "payMethod", "status", "source"];
+
+function sameCell(key, a, b) {
+  if (key === "qty" || key === "unitPrice" || key === "discount" || key === "delivCharged") return Math.abs(num(a, 0) - num(b, 0)) < 0.005;
+  return str(a) === str(b);
+}
+
+function syncSalesLogFromOrders() {
+  if (!bizReady()) return { skipped: true };
+  const byId = productMapById();
+  const desired = desiredSalesRows(byId);
+  const existing = T.salesLog.readAll(true).filter(function (r) { return BIZ_SYNC_SOURCES.indexOf(str(r.source)) !== -1; });
+  const have = {};
+  existing.forEach(function (r) { if (str(r.syncKey)) have[str(r.syncKey)] = r; });
+
+  let added = 0;
+  let updated = 0;
+  let removed = 0;
+  const toAdd = [];
+  const wanted = {};
+  desired.forEach(function (d) {
+    wanted[d.syncKey] = true;
+    const cur = have[d.syncKey];
+    if (!cur) { toAdd.push(d); return; }
+    const patch = {};
+    SALES_OWNED.forEach(function (k) {
+      if (!sameCell(k, cur[k], d[k])) patch[k] = d[k];
+    });
+    if (Object.keys(patch).length) { T.salesLog.update(cur._row, patch); updated++; }
+  });
+  existing.forEach(function (r) {
+    if (!wanted[str(r.syncKey)]) { T.salesLog.remove(r._row); removed++; }
+  });
+  if (toAdd.length) { T.salesLog.appendMany(toAdd); added = toAdd.length; }
+  return { added: added, updated: updated, removed: removed };
+}
+
+/* ---------------------------------------------------------
+   2. Ledger -> stock
+   stock(product) is the number the shop sells from. The sheet's
+   ledger (pieces received in Purchases, minus pieces that left
+   through hand-typed Sales Log rows) moves it, once, by the
+   difference since the last time we looked.
+--------------------------------------------------------- */
+function ledgerTotals(biz, byId) {
+  const ledger = {};
+  const add = function (pid, n) {
+    if (!pid) return;
+    ledger[pid] = (ledger[pid] || 0) + n;
+  };
+  T.purchases.readAll(true).forEach(function (r) {
+    add(idFromLabel(r.product, byId), num(r.qtyReceived, 0));
+  });
+  T.salesLog.readAll(true).forEach(function (r) {
+    if (BIZ_SYNC_SOURCES.indexOf(str(r.source)) !== -1) return; /* the order flow already moved the stock */
+    const rule = biz.rules[str(r.status) || "Delivered"];
+    if (!rule) return;
+    add(idFromLabel(r.product, byId), -num(r.qty, 0) * rule.stock);
+  });
+  return ledger;
+}
+
+function bizReconcileStock(reason) {
+  if (!T.purchases.exists() || !T.salesLog.exists()) return { skipped: true };
+  const biz = bizSettings(true);
+  const byId = productMapById();
+  const ledger = ledgerTotals(biz, byId);
+  const rows = T.syncState.readAll(true);
+  const state = {};
+  rows.forEach(function (r) { state[r.key] = r; });
+
+  /* first look: remember the ledger as it is, change no stock */
+  if (!state.__init) {
+    const batch = [{ key: "__init", value: 1 }];
+    Object.keys(ledger).forEach(function (pid) { batch.push({ key: pid, value: ledger[pid] }); });
+    T.syncState.appendMany(batch);
+    hideSyncSheet();
+    return { baseline: true };
+  }
+
+  let applied = 0;
+  const writes = [];
+  const adds = [];
+  const pids = {};
+  Object.keys(ledger).forEach(function (k) { pids[k] = true; });
+  Object.keys(state).forEach(function (k) { if (k !== "__init") pids[k] = true; });
+  Object.keys(pids).forEach(function (pid) {
+    const now = ledger[pid] || 0;
+    const was = state[pid] ? num(state[pid].value, 0) : 0;
+    if (now === was) return;
+    const product = byId[pid];
+    if (product) {
+      let delta = now - was;
+      const p = productFromRow(product);
+      if (!p.variants.length) {
+        if (p.stock + delta < 0) delta = -p.stock; /* never below zero */
+        if (delta !== 0) {
+          changeStock(pid, "", delta, "Sheet: " + (reason || "purchases / sales log"), "");
+          applied++;
+        }
+      }
+    }
+    if (state[pid]) writes.push({ row: state[pid]._row, value: now });
+    else adds.push({ key: pid, value: now });
+  });
+  writes.forEach(function (w) { T.syncState.update(w.row, { value: w.value }); });
+  if (adds.length) T.syncState.appendMany(adds);
+  if (applied) bumpVersion("catalog");
+  return { applied: applied };
+}
+
+function hideSyncSheet() {
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Sync State");
+    if (sheet && sheet.hideSheet) sheet.hideSheet();
+  } catch (error) { /* cosmetic */ }
+}
+
+/* ---------------------------------------------------------
+   everything, in the right order
+--------------------------------------------------------- */
+function bizSyncAll(reason) {
+  if (!bizReady()) return { skipped: true };
+  const stamp = String(new Date().getTime());
+  return withLock(function () {
+    const out = {};
+    try { assignMissingOrderIds(); } catch (error) { logError("assignMissingOrderIds", error); }
+    _bizCache = null;
+    out.sales = syncSalesLogFromOrders();
+    try { out.costs = recomputeProductCosts(); } catch (error) { logError("recomputeProductCosts", error); }
+    try { out.stock = bizReconcileStock(reason || "sync"); } catch (error) { logError("bizReconcileStock", error); }
+    setProp("PS_BIZ_SYNCED", stamp);
+    setProp("PS_BIZ_LAST", nowStr());
+    return out;
+  });
+}
+
+function bizSyncIfDirty() {
+  if (!bizReady() || !bizIsDirty()) return null;
+  return bizSyncAll("dirty");
+}
+
+/* admin button / API: "sync now" */
+function businessSync() {
+  requirePerm("finance.edit");
+  if (!bizReady()) fail("The Business Manager tabs are not in this spreadsheet yet.", "missing_tab");
+  const out = bizSyncAll("manual");
+  bumpVersion("catalog");
+  return { success: true, result: out, last: getProp("PS_BIZ_LAST", "") };
+}
+
+function businessStatus() {
+  requirePerm("finance.view");
+  const status = triggerStatus();
+  return {
+    success: true,
+    tabs: {
+      salesLog: T.salesLog.exists(), batches: T.batches.exists(), batchPlan: T.batchPlan.exists(),
+      purchases: T.purchases.exists(), expenses: T.expenses.exists(), investments: T.investments.exists()
+    },
+    triggers: status,
+    lastSync: getProp("PS_BIZ_LAST", ""),
+    dirty: bizIsDirty()
+  };
+}
+
+/* ---------------------------------------------------------
+   Triggers
+--------------------------------------------------------- */
+const EDIT_BUMPS = {
+  "Products": ["catalog"], "Categories": ["catalog"], "Store Settings": ["settings"],
+  "Site Content": ["content"], "Banners": ["banners"], "Reviews": ["reviews"],
+  "Admin Users": ["admins"], "Coupons": []
+};
+const BIZ_TABS = ["Sales Log", "Purchases", "Batch Plan", "Batches", "Settings", "Expenses", "Investments", "Products"];
+
+/* installable "on edit" trigger: whatever you type in the sheet shows up in the shop */
+function onSheetEditTrigger(e) {
+  resetRequestState();
+  try {
+    const sheet = e && e.range ? e.range.getSheet() : null;
+    if (!sheet) return;
+    const name = sheet.getName();
+    let bumps = EDIT_BUMPS[name];
+    const isOrders = /^form responses/i.test(name) || name === "Orders";
+    if (isOrders) bumps = ["catalog"];
+    if (bumps && bumps.length) bumpVersion.apply(null, bumps);
+    if (name === "Products" || name === "Settings") bumpVersion("catalog");
+    if (isOrders || BIZ_TABS.indexOf(name) !== -1) {
+      markBizDirty();
+      if (bizReady()) bizSyncAll("edit");
+    }
+  } catch (error) {
+    logError("onSheetEdit", error);
+  }
+}
+
+/* every few minutes: Form orders, pasted rows, and anything an edit trigger missed */
+function bizTick() {
+  resetRequestState();
+  try {
+    if (!bizReady()) return;
+    const orders = T.orders.open();
+    const rowsNow = String(orders.getLastRow());
+    if (bizIsDirty() || rowsNow !== getProp("PS_BIZ_ORDERROWS", "")) {
+      markBizDirty();
+      bizSyncAll("tick");
+      setProp("PS_BIZ_ORDERROWS", rowsNow);
+      bumpVersion("catalog");
+    }
+  } catch (error) {
+    logError("bizTick", error);
+  }
+}
+
+function installBusinessTriggers() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const names = ["onSheetEditTrigger", "bizTick"];
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (names.indexOf(t.getHandlerFunction()) !== -1) ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger("onSheetEditTrigger").forSpreadsheet(ss).onEdit().create();
+  ScriptApp.newTrigger("bizTick").timeBased().everyMinutes(5).create();
+  return { success: true, triggers: triggerStatus() };
+}
+
+/* ---------------------------------------------------------
+   One-time helper for moving to the new workbook:
+   rename your OLD "Products" tab to "Products (old)" (before or after
+   adding the new workbook tabs), then run  importLegacyProducts()
+   from the Apps Script editor.
+   Every product that exists in the old tab but not yet in the new
+   Products tab is copied over - with pictures, variants and all.
+   Products that are already in the new tab are never touched.
+--------------------------------------------------------- */
+function importLegacyProducts(oldTabName) {
+  const name = oldTabName || "Products (old)";
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss.getSheetByName(name)) {
+    return 'Tab "' + name + '" not found. Rename your old Products tab to exactly that, then run this again.';
+  }
+  if (!T.products.exists()) return "The new Products tab is missing.";
+  const legacy = new Tbl(name, SCHEMAS.products, {});
+  const have = {};
+  T.products.readAll(true).forEach(function (r) { if (r.id) have[r.id] = true; });
+  let added = 0, skipped = 0;
+  legacy.readAll(true).forEach(function (row) {
+    const id = str(row.id);
+    if (!id || (!str(row.name))) return;
+    if (have[id]) { skipped++; return; }
+    const rec = {};
+    SCHEMAS.products.forEach(function (def) {
+      if (row[def.k] !== undefined && row[def.k] !== "") rec[def.k] = row[def.k];
+    });
+    if (!str(rec.status)) rec.status = "Active";
+    if (!str(rec.visibility)) rec.visibility = "visible";
+    T.products.append(rec);
+    have[id] = true;
+    added++;
+  });
+  bumpVersion("catalog");
+  try { bizSyncAll("import"); } catch (error) { logError("importLegacyProducts", error); }
+  return "Copied " + added + " product(s) from \"" + name + "\"; " + skipped + " already existed and were left alone.";
 }
 /* =========================================================
    ORDERS
@@ -5390,7 +7111,7 @@ function customerRegister(body) {
   if (name.length < 2) fail("Please enter your name.");
   if (!isBdMobile(phone)) fail("Please enter a valid Bangladeshi mobile number.");
   if (email && !isEmail(email)) fail("That email address does not look right.");
-  if (password.length < 6) fail("Password must be at least 6 characters.");
+  if (password.length < 8) fail("Password must be at least 8 characters.");
   rateLimit("register:" + phone, 4, 3600);
   rateLimit("register:all", 120, 3600);
   return withLock(function () {
@@ -5413,10 +7134,12 @@ function customerLogin(body) {
   const phone = normalizePhone(body.phone);
   const password = String(body.password || "");
   if (!phone || !password) fail("Enter your phone number and password.");
-  rateLimit("clogin:" + phone, 8, 600, "Too many login attempts. Please wait 10 minutes.");
-  rateLimit("clogin:all", 200, 600);
+  rateCheck("clogin:" + phone, 8, "Too many login attempts. Please wait 10 minutes.");
+  rateCheck("clogin:all", 200);
   const account = T.accounts.findBy("phone", phone);
   if (!account || account.disabled || !checkPasswordHash(password, account.hash)) {
+    rateHit("clogin:" + phone, 600);
+    rateHit("clogin:all", 600);
     fail("Phone number or password is incorrect.", "auth");
   }
   rateReset("clogin:" + phone);
@@ -5447,7 +7170,7 @@ function customerUpdate(body) {
     if (body.addresses !== undefined) patch.addresses = cleanAddresses(body.addresses);
     if (body.newPassword) {
       if (!checkPasswordHash(String(body.currentPassword || ""), account.hash)) fail("Current password is incorrect.");
-      if (String(body.newPassword).length < 6) fail("New password must be at least 6 characters.");
+      if (String(body.newPassword).length < 8) fail("New password must be at least 8 characters.");
       patch.hash = makePasswordHash(String(body.newPassword));
       patch.sessionVersion = Number(account.sessionVersion || 1) + 1;
     }
@@ -5523,7 +7246,7 @@ function customerReset(body) {
   const phone = normalizePhone(body.phone);
   rateLimit("reset:" + phone, 6, 1800, "Too many attempts. Please wait a while.");
   const password = String(body.newPassword || "");
-  if (password.length < 6) fail("New password must be at least 6 characters.");
+  if (password.length < 8) fail("New password must be at least 8 characters.");
   return withLock(function () {
     const account = T.accounts.findBy("phone", phone);
     const bad = "That code is not correct or has expired.";
@@ -6253,7 +7976,7 @@ function ownerUsesDefaultPassword() {
     const key = "ps:defpw:" + sha256Hex(owner.hash).slice(0, 16);
     const hit = cacheGet(key);
     if (hit !== null) return hit === 1;
-    const same = checkPasswordHash(CONFIG.INITIAL_PASSWORD, owner.hash);
+    const same = checkPasswordHash(CONFIG.KNOWN_DEFAULT_PASSWORD, owner.hash);
     cachePut(key, same ? 1 : 0, 3600);
     return same;
   } catch (error) {
@@ -6399,6 +8122,9 @@ const ADMIN_ROUTES = {
   dashboard: dashboardData,
   report: reportData,
 
+  businessSync: businessSync,
+  businessStatus: businessStatus,
+
   orders: ordersAdminList,
   orderDetail: orderDetail,
   orderStatus: orderUpdateStatus,
@@ -6483,8 +8209,21 @@ const ADMIN_ROUTES = {
   backupCreate: backupCreate,
   backupRestore: backupRestore,
   backupFull: backupFull,
+  financeData: financeData,
+  purchaseSave: purchaseSave,
+  purchaseDelete: purchaseDelete,
+  purchaseReceive: purchaseReceive,
+  expenseSave: expenseSave,
+  expenseDelete: expenseDelete,
+  investmentSave: investmentSave,
+  investmentDelete: investmentDelete,
+  priceCalc: priceCalc,
   changePassword: adminChangePassword
 };
+
+/* actions that change orders, products or stock: the business tabs must be re-synced */
+const BIZ_DIRTY_PUBLIC = ["placeOrder", "customerClaimOrder"];
+const BIZ_DIRTY_ADMIN = /^(order|return|product|stock|inventory|backup|restore|catalog)/i;
 
 function doPost(e) {
   resetRequestState();
@@ -6496,13 +8235,16 @@ function doPost(e) {
     if (action === "logout") return jsonResponse(adminLogout(body.token));
 
     if (PUBLIC_ROUTES[action]) {
-      return jsonResponse(PUBLIC_ROUTES[action](body));
+      const publicResult = PUBLIC_ROUTES[action](body);
+      if (BIZ_DIRTY_PUBLIC.indexOf(action) !== -1) markBizDirty();
+      return jsonResponse(publicResult);
     }
     const handler = ADMIN_ROUTES[action];
     if (!handler) fail("Unknown action.");
     requireAdmin(body.token);
     const result = handler(body);
     if (result && result.success === undefined) result.success = true;
+    if (BIZ_DIRTY_ADMIN.test(action)) markBizDirty();
     return jsonResponse(result);
   } catch (error) {
     return jsonResponse(errorPayload(error));
@@ -6513,11 +8255,13 @@ function doPost(e) {
    SETUP  -  run once from the editor  (Run > setupPearlSkino)
 ========================================================= */
 function triggerStatus() {
-  const out = { formSubmit: false, daily: false };
+  const out = { formSubmit: false, daily: false, edit: false, tick: false };
   try {
     ScriptApp.getProjectTriggers().forEach(function (t) {
       if (t.getHandlerFunction() === "onFormSubmitTrigger") out.formSubmit = true;
       if (t.getHandlerFunction() === "dailyBackup") out.daily = true;
+      if (t.getHandlerFunction() === "onSheetEditTrigger") out.edit = true;
+      if (t.getHandlerFunction() === "bizTick") out.tick = true;
     });
   } catch (error) { /* needs scriptapp scope */ }
   return out;
@@ -6542,10 +8286,14 @@ function setupPearlSkino() {
     const report = [];
     T.orders.open();
     report.push("Orders sheet ready");
+    let opened = 0;
     Object.keys(T).forEach(function (k) {
-      if (k !== "orders") T[k].open();
+      if (k === "orders") return;
+      if (T[k].opts.optional && !T[k].exists()) return; /* business tabs come from the workbook */
+      T[k].open();
+      opened++;
     });
-    report.push("Created / repaired " + (Object.keys(T).length - 1) + " other sheets");
+    report.push("Created / repaired " + opened + " other sheets");
 
     const addedSettings = initializeSettingsSheet();
     report.push("Settings: " + addedSettings + " new setting rows");
@@ -6568,6 +8316,22 @@ function setupPearlSkino() {
       report.push("Triggers installed (new Google Form orders + daily backup)");
     } catch (error) {
       report.push("Triggers NOT installed: " + error.message + " - run installTriggers manually");
+    }
+    try {
+      installBusinessTriggers();
+      report.push("Sheet-edit + 5-minute sync triggers installed (sheet changes reach the shop at once)");
+    } catch (error) {
+      report.push("Sheet-edit triggers NOT installed: " + error.message + " - run installBusinessTriggers manually");
+    }
+    try {
+      if (bizReady()) {
+        const sync = bizSyncAll("setup");
+        report.push("Business tabs found - Sales Log synced: " + JSON.stringify(sync.sales));
+      } else {
+        report.push("Business Manager tabs not found (Sales Log etc.) - finance sync is off until you add them");
+      }
+    } catch (error) {
+      report.push("Business sync NOT run: " + error.message);
     }
 
     secretKey();

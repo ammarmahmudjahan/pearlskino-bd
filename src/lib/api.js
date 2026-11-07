@@ -1,4 +1,4 @@
-import { API_URL } from "../config/api";
+import { API_URL, ADMIN_TOKEN_KEY } from "../config/api";
 
 export class ApiError extends Error {
   constructor(message, code = "error", data = null) {
@@ -43,16 +43,50 @@ async function send(url, init, timeoutMs = 30000) {
   }
 }
 
-/* public, cacheable reads */
-export async function apiGet(params, timeoutMs) {
-  const query = new URLSearchParams(params).toString();
-  const data = await send(`${API_URL}?${query}`, { method: "GET" }, timeoutMs);
+/*
+ * Public reads go through /api/data first: Vercel keeps the answer for a few
+ * seconds at the edge, so most visitors get it in milliseconds instead of the
+ * ~2 seconds a direct Apps Script call costs. If that route is missing or
+ * fails for any reason we simply ask Apps Script directly (the old way).
+ * The owner, while signed in to the admin, always reads fresh data.
+ */
+const EDGE_ACTIONS = new Set(["bootstrap", "storeSettings", "products", "content", "reviews", "together", "product"]);
 
+function canUseEdge(action) {
+  if (!import.meta.env.PROD || !EDGE_ACTIONS.has(action)) return false;
+
+  try {
+    return !localStorage.getItem(ADMIN_TOKEN_KEY);
+  } catch {
+    return true;
+  }
+}
+
+function checked(data) {
   if (data && data.success === false) {
     throw new ApiError(data.error || "Request failed.", data.code, data);
   }
 
   return data;
+}
+
+/* public, cacheable reads */
+export async function apiGet(params, timeoutMs) {
+  if (canUseEdge(params.action)) {
+    try {
+      /* _ts would make every request unique and defeat the shared copy */
+      const stable = { ...params };
+      delete stable._ts;
+      const edge = await send(`/api/data?${new URLSearchParams(stable).toString()}`, { method: "GET" }, timeoutMs);
+
+      if (edge && edge.success !== false) return edge;
+    } catch {
+      /* fall through to the direct call */
+    }
+  }
+
+  const query = new URLSearchParams(params).toString();
+  return checked(await send(`${API_URL}?${query}`, { method: "GET" }, timeoutMs));
 }
 
 /* everything that changes data (or needs a login) */

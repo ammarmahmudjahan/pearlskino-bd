@@ -330,10 +330,10 @@ export default function Shop() {
 
                     {!outOfStock && flags.length > 0 && (
                       <span className="product-flag-row">
-                        {flags.includes("deal") && <em className="deal">Deal</em>}
-                        {flags.includes("new") && <em>New</em>}
-                        {flags.includes("trending") && <em>Trending</em>}
-                        {flags.includes("featured") && <em>Featured</em>}
+                        {flags.includes("deal") && <em className="deal"><T k="flag.deal" /></em>}
+                        {flags.includes("new") && <em><T k="flag.new" /></em>}
+                        {flags.includes("trending") && <em><T k="flag.trending" /></em>}
+                        {flags.includes("featured") && <em><T k="flag.featured" /></em>}
                       </span>
                     )}
                   </Link>

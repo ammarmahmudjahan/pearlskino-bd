@@ -24,6 +24,7 @@ import { Reviews, Messages } from "./pages/Inbox";
 import SiteText from "./pages/SiteText";
 import Settings from "./pages/Settings";
 import Reports from "./pages/Reports";
+import Finance from "./pages/Finance";
 import { Team, Activity, Backups, Password } from "./pages/Team";
 
 /* ---------- icons (one path each, so no icon library is needed) ---------- */
@@ -43,6 +44,7 @@ const ICONS = {
   text: "M5 5h14M12 5v14m-4 0h8",
   settings: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0-6 1.5 3 3.3-.7.9 3.2 3 1.5-1.5 3 1.5 3-3 1.5-.9 3.2-3.3-.7L12 22l-1.5-3-3.3.7-.9-3.2-3-1.5 1.5-3-1.5-3 3-1.5.9-3.2 3.3.7L12 2z",
   reports: "M4 20V10m6 10V4m6 16v-8m6 8H2",
+  finance: "M12 3v18m4-14H10a3 3 0 000 6h4a3 3 0 010 6H7",
   team: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z",
   activity: "M3 12h4l3-8 4 16 3-8h4",
   backups: "M12 4v12m0 0-4-4m4 4 4-4M4 20h16",
@@ -75,6 +77,7 @@ const PAGES = [
   { id: "text", label: "Site text", perm: "content.edit", group: "Website", comp: SiteText },
   { id: "settings", label: "Settings", perm: "settings.edit", group: "Website", comp: Settings },
   { id: "reports", label: "Reports", perm: "reports.view", group: "Insights", comp: Reports },
+  { id: "finance", label: "Finance", perm: "finance.view", group: "Insights", comp: Finance },
   { id: "activity", label: "Activity log", perm: "activity.view", group: "Insights", comp: Activity },
   { id: "backups", label: "Backups", perm: "backups.view", group: "Insights", comp: Backups },
   { id: "team", label: "Team & access", perm: "team.manage", group: "Account", comp: Team },

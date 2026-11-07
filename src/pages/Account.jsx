@@ -119,7 +119,7 @@ function AuthCard({ mode, setMode, next }) {
         navigate(next || "/account", { replace: true });
       } else if (mode === "register") {
         if (form.name.trim().length < 2) throw new Error("Please enter your name.");
-        if (form.password.length < 6) throw new Error("Password must be at least 6 characters.");
+        if (form.password.length < 8) throw new Error("Password must be at least 8 characters.");
 
         await register({
           name: form.name.trim(),
@@ -131,7 +131,7 @@ function AuthCard({ mode, setMode, next }) {
         trackEvent("sign_up");
         navigate(next || "/account", { replace: true });
       } else if (haveCode) {
-        if (form.newPassword.length < 6) throw new Error("New password must be at least 6 characters.");
+        if (form.newPassword.length < 8) throw new Error("New password must be at least 8 characters.");
 
         const message = await reset({ phone, code: form.code.trim(), newPassword: form.newPassword });
 
@@ -734,7 +734,7 @@ function ProfileTab({ account, demo }) {
 
     try {
       if (!pass.currentPassword) throw new Error("Please enter your current password.");
-      if (pass.newPassword.length < 6) throw new Error("New password must be at least 6 characters.");
+      if (pass.newPassword.length < 8) throw new Error("New password must be at least 8 characters.");
 
       await updateProfile({ currentPassword: pass.currentPassword, newPassword: pass.newPassword });
       setPass({ currentPassword: "", newPassword: "" });

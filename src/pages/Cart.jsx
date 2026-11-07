@@ -108,7 +108,7 @@ export default function Cart() {
                   height="120"
                 />
               ) : (
-                <img src="/logo.png" alt={line.name || storeName} width="120" height="120" />
+                <img src={storeSettings?.logoDataUrl || storeSettings?.logoUrl || "/logo.png"} alt={line.name || storeName} width="120" height="120" />
               )}
             </Link>
 

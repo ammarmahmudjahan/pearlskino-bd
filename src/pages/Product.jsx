@@ -313,10 +313,10 @@ export default function Product() {
 
             {product.flags?.length > 0 && !activeVideo && (
               <span className="product-flag-row detail">
-                {product.flags.includes("deal") && <em className="deal">Deal</em>}
-                {product.flags.includes("new") && <em>New</em>}
-                {product.flags.includes("trending") && <em>Trending</em>}
-                {product.flags.includes("featured") && <em>Featured</em>}
+                {product.flags.includes("deal") && <em className="deal"><T k="flag.deal" /></em>}
+                {product.flags.includes("new") && <em><T k="flag.new" /></em>}
+                {product.flags.includes("trending") && <em><T k="flag.trending" /></em>}
+                {product.flags.includes("featured") && <em><T k="flag.featured" /></em>}
               </span>
             )}
           </div>

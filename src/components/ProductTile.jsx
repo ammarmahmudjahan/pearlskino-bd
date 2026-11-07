@@ -46,9 +46,9 @@ export default function ProductTile({ product, showHeart = true }) {
               <T k="home.island.soldout" />
             </em>
           )}
-          {!soldOut && product.flags?.includes("deal") && <em className="home-product-flag deal">Deal</em>}
+          {!soldOut && product.flags?.includes("deal") && <em className="home-product-flag deal"><T k="flag.deal" /></em>}
           {!soldOut && !product.flags?.includes("deal") && product.flags?.includes("new") && (
-            <em className="home-product-flag">New</em>
+            <em className="home-product-flag"><T k="flag.new" /></em>
           )}
           {left > 0 && (
             <em className="home-product-left">

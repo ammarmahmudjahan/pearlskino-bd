@@ -54,6 +54,11 @@ const EMPTY = {
   price: "",
   oldPrice: "",
   costPrice: "",
+  supplierPrice: "",
+  supplierLink: "",
+  shipCat: "",
+  weightG: "",
+  targetMargin: "",
   stock: 0,
   lowStock: 0,
   status: "active",
@@ -83,6 +88,11 @@ function ProductEditor({ product, categories, onClose, onSaved }) {
       ...product,
       oldPrice: product.oldPrice || "",
       costPrice: product.costPrice || "",
+      supplierPrice: product.supplierPrice || "",
+      supplierLink: product.supplierLink || "",
+      shipCat: product.shipCat || "",
+      weightG: product.weightG || "",
+      targetMargin: product.targetMargin || "",
       tags: [...(product.tags || [])],
       features: [...(product.features || [])],
       specs: (product.specs || []).map((s) => ({ ...s })),
@@ -149,7 +159,7 @@ function ProductEditor({ product, categories, onClose, onSaved }) {
       variantLabel: f.variants.length ? f.variantLabel || "Option" : "",
       image: f.images[0] || "",
     };
-    if (!can("finance.view")) delete payload.costPrice;
+    if (!can("finance.view")) { delete payload.costPrice; delete payload.weightG; delete payload.targetMargin; delete payload.supplierPrice; delete payload.supplierLink; delete payload.shipCat; }
     delete payload.__clone;
 
     setBusy(true);
@@ -221,9 +231,22 @@ function ProductEditor({ product, categories, onClose, onSaved }) {
             <Field label="Price (৳) *"><input type="number" min="0" value={f.price} onChange={(e) => set("price", e.target.value)} /></Field>
             <Field label="Old price (৳)" hint="Shows as a crossed-out price"><input type="number" min="0" value={f.oldPrice} onChange={(e) => set("oldPrice", e.target.value)} /></Field>
             {can("finance.view") && (
-              <Field label="Cost price (৳)" hint="Only you can see this; used for profit"><input type="number" min="0" value={f.costPrice} onChange={(e) => set("costPrice", e.target.value)} /></Field>
+              <Field label="Real cost per piece (৳)" hint="Only you can see this. Filled automatically from your received purchases; type it only if you have none"><input type="number" min="0" value={f.costPrice} onChange={(e) => set("costPrice", e.target.value)} /></Field>
             )}
           </div>
+          {can("finance.view") && (
+            <div className="ad-row">
+              <Field label="Weight per piece (g)" hint="For shipping by weight"><input type="number" min="0" value={f.weightG} onChange={(e) => set("weightG", e.target.value)} /></Field>
+              <Field label="Margin you want (%)" hint="Empty = 30. Used for the suggested price"><input type="number" min="0" max="95" value={f.targetMargin} onChange={(e) => set("targetMargin", e.target.value)} /></Field>
+            </div>
+          )}
+          {can("finance.view") && (
+            <div className="ad-row">
+              <Field label="Supplier price per piece (৳)" hint="What the supplier charges. Used to estimate cost before you buy"><input type="number" min="0" value={f.supplierPrice} onChange={(e) => set("supplierPrice", e.target.value)} /></Field>
+              <Field label="Shipping category" hint="As in the sheet's Settings tab (e.g. Regular, Special)"><input value={f.shipCat} onChange={(e) => set("shipCat", e.target.value)} maxLength={40} /></Field>
+              <Field label="Supplier link"><input value={f.supplierLink} onChange={(e) => set("supplierLink", e.target.value)} maxLength={500} placeholder="https://" /></Field>
+            </div>
+          )}
 
           <div className="ad-row">
             <Field label="Stock" hint={hasVariants ? "Counted from the variants" : undefined}>

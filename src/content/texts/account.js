@@ -42,7 +42,7 @@ export default {
   "account.ph.name": { default: "Your name", label: "Hint inside the name box", inline: false },
   "account.ph.phone": { default: "01XXXXXXXXX", label: "Hint inside the phone box", inline: false },
   "account.ph.email": { default: "you@example.com", label: "Hint inside the email box", inline: false },
-  "account.ph.password": { default: "At least 6 characters", label: "Hint inside the password box", inline: false },
+  "account.ph.password": { default: "At least 8 characters", label: "Hint inside the password box", inline: false },
 
   "account.hint.email": {
     default: "Used only to send you a password reset code and order updates.",
