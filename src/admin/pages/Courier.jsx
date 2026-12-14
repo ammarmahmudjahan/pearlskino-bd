@@ -155,11 +155,14 @@ function AreaPicker({ order, courier, onClose, onSaved }) {
 }
 
 /* order screen: book with a courier, see where the parcel is */
-export function CourierCard({ detail, o, canEdit, reload, onChanged }) {
+export function CourierCard({ detail, o, canEdit, reload, onChanged, cod: codIn, setCod: setCodIn }) {
   const { can } = useAdmin();
   const [busy, setBusy] = useState(false);
   const [notify, setNotify] = useState(true);
-  const [cod, setCod] = useState(o.codOverride ?? "");
+  /* the same value as the "Cash to collect" box in the order form (one number, not two) */
+  const [codOwn, setCodOwn] = useState(o.codOverride ?? "");
+  const cod = setCodIn ? (codIn ?? "") : codOwn;
+  const setCod = setCodIn || setCodOwn;
   const [instruction, setInstruction] = useState(o.courierNote || "");
   const [courier, setCourier] = useState(o.courierPref || "auto");
   const [plan, setPlan] = useState(null);

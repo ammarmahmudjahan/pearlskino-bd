@@ -9727,6 +9727,7 @@ function courierBookOne(row, opts) {
       courier: id, consignmentId: r.consignmentId, trackingCode: r.trackingCode || fresh.trackingCode,
       courierStatus: normStatus(id, r.raw) || "booked", courierRaw: clip(r.raw, 60), courierBookedAt: nowStr(), updatedAt: nowStr(),
       courierFee: r.fee === undefined ? "" : r.fee, courierArea: areaMerged,
+      codOverride: cod, /* remember exactly what the courier was told to collect */
       district: fresh.district || detectDistrict(fresh.address, fresh.area)
     };
     let to = "";

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { adminCall } from "../../lib/adminApi";
 import { CourierBadge, CourierCard, RiskBadge, RiskCard, TellCustomerBar, COURIER_TEXT } from "./Courier";
@@ -391,11 +391,22 @@ function OrderModal({ orderId, onClose, onChanged }) {
   const [showReturn, setShowReturn] = useState(false);
   const [waText, setWaText] = useState("");
 
-  async function load() {
+  /* edits you have typed but not saved yet (COD, address, items...) */
+  const dirty = useRef(false);
+
+  /* keepEdits: refresh the data (status, courier, risk) but never wipe what you are typing */
+  async function load(keepEdits = false) {
     try {
       const data = await adminCall("orderDetail", { orderId });
       setDetail(data);
       const o = data.order;
+      setNewStatus(o.status);
+      if (keepEdits === true && (dirty.current || itemsChanged)) {
+        /* fields the system fills in (tracking code, district, COD) must not go stale */
+        setForm((f) => ({ ...f, trackingCode: o.trackingCode || "", district: f.district || o.district || "", codOverride: o.courierBookedAt ? (o.codOverride ?? "") : f.codOverride }));
+        return setError("");
+      }
+      dirty.current = false;
       setForm({
         name: o.name, phone: o.phone, phone2: o.phone2 || "", whatsapp: o.whatsapp || "", email: o.email || "", address: o.address || "", area: o.area || "",
         district: o.district || "", codOverride: o.codOverride ?? "", weightKg: o.weightKg ?? "", courierNote: o.courierNote || "", courierPref: o.courierPref || "",
@@ -423,7 +434,8 @@ function OrderModal({ orderId, onClose, onChanged }) {
   const canEdit = can("orders.edit") && !o.trashed;
   const itemsEditable = canEdit && EDITABLE.includes(o.status);
   const itemsChanged = JSON.stringify(items.map((i) => [i.id, i.variantId, i.qty, i.price])) !== JSON.stringify((o.items || []).map((i) => [i.id, i.variantId, i.qty, i.price]));
-  const set = (k, v) => setForm((s) => ({ ...s, [k]: v }));
+  const set = (k, v) => { dirty.current = true; setForm((s) => ({ ...s, [k]: v })); };
+  const refresh = () => load(true);
   const newSubtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
 
   async function ensureCatalog() {
@@ -474,7 +486,7 @@ function OrderModal({ orderId, onClose, onChanged }) {
         toast(`Customer notified${data.notified.email ? " by email" : ""}${data.notified.whatsapp ? " on WhatsApp" : ""}.`);
       }
 
-      await load();
+      await load(true);
       onChanged();
     }
   }
@@ -494,7 +506,7 @@ function OrderModal({ orderId, onClose, onChanged }) {
   }
 
   async function notifyCustomerEmail() {
-    if (await act("orderNotify", { orderId: o.orderId, what: "customerEmail", kind: "status" }, "Email sent.")) load();
+    if (await act("orderNotify", { orderId: o.orderId, what: "customerEmail", kind: "status" }, "Email sent.")) load(true);
   }
 
   function sendWhatsApp() {
@@ -524,7 +536,7 @@ function OrderModal({ orderId, onClose, onChanged }) {
           </>
         }
       >
-        <TellCustomerBar o={o} detail={detail} reload={load} onChanged={onChanged} />
+        <TellCustomerBar o={o} detail={detail} reload={refresh} onChanged={onChanged} />
         <div className="ad-btn-row" style={{ marginBottom: 14 }}>
           <StatusPill status={o.status} />
           <PayPill status={o.paymentStatus} />
@@ -613,8 +625,8 @@ function OrderModal({ orderId, onClose, onChanged }) {
           </div>
 
           <div>
-            <RiskCard detail={detail} orderId={o.orderId} reload={load} />
-            <CourierCard detail={detail} o={o} canEdit={canEdit} reload={load} onChanged={onChanged} />
+            <RiskCard detail={detail} orderId={o.orderId} reload={refresh} />
+            <CourierCard detail={detail} o={o} canEdit={canEdit} reload={refresh} onChanged={onChanged} cod={form.codOverride} setCod={(v) => set("codOverride", v)} />
 
             {canEdit && (
               <Card title="Change status">
@@ -657,7 +669,7 @@ function OrderModal({ orderId, onClose, onChanged }) {
                 </div>
                 {o.payRef && <div className="ad-note">bKash payment reference: <b>{o.payRef}</b></div>}
                 <div className="ad-row">
-                  <Field label="Cash to collect (Tk)" hint="Empty = order total (0 if paid)"><input type="number" min="0" value={form.codOverride} disabled={!canEdit || Boolean(o.courierBookedAt)} onChange={(e) => set("codOverride", e.target.value)} /></Field>
+                  <Field label="Cash to collect (Tk)" hint={o.courierBookedAt ? `Locked: already booked with ${o.courierName || "the courier"} for ${money(codAmount(o))}. Change it in the courier's own panel.` : "Empty = order total (0 if paid)"}><input type="number" min="0" value={form.codOverride} disabled={!canEdit || Boolean(o.courierBookedAt)} onChange={(e) => set("codOverride", e.target.value)} /></Field>
                   <Field label="Weight (kg)"><input type="number" min="0" step="0.1" value={form.weightKg} disabled={!canEdit || Boolean(o.courierBookedAt)} onChange={(e) => set("weightKg", e.target.value)} placeholder="0.5" /></Field>
                 </div>
                 {!o.courierBookedAt && <Field label="Courier"><CourierSelect value={form.courierPref} onChange={(v) => set("courierPref", v)} /></Field>}
@@ -704,7 +716,7 @@ function OrderModal({ orderId, onClose, onChanged }) {
         <ReturnForm
           order={o}
           onClose={() => setShowReturn(false)}
-          onDone={() => { setShowReturn(false); load(); onChanged(); }}
+          onDone={() => { setShowReturn(false); load(true); onChanged(); }}
         />
       )}
     </>

@@ -161,6 +161,7 @@ section("booking: Steadfast, RedX, eCourier");
 let so = order("01822222222", { clientRef: "s1", customer: { name: "Sara Khan", phone: "01822222222", phone2: "01922222222", address: "Flat 4, Mirpur 10, Dhaka" } });
 let sb = A("courierBook", { orderId: so.orderId, courier: "steadfast" });
 check("steadfast booked, COD = total", sb.success && sb.order.courier === "steadfast" && /^TRK/.test(sb.order.trackingCode) && sb.codAmount === sb.order.total, sb);
+check("booked COD is remembered on the order", get(sb.order.orderId).codOverride === sb.codAmount, get(sb.order.orderId).codOverride);
 let sent = sf.calls.filter((c) => c.url.endsWith("/create_order")).pop().payload;
 check("steadfast payload has invoice/cod/alt phone", sent.invoice === so.orderId && sent.cod_amount === sb.order.total && sent.alternative_phone === "01922222222", sent);
 let ro = order("01833333333", { clientRef: "r1", customer: { name: "Tania Roy", phone: "01833333333", address: "Road 11, Gulshan, Dhaka" } });
