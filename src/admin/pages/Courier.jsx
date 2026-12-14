@@ -27,9 +27,10 @@ const COURIER_TONE = {
 const RISK_TEXT = { low: "Low risk", medium: "Medium risk", high: "High risk", new: "New - unknown" };
 const RISK_TONE = { low: "green", medium: "amber", high: "red", new: "grey" };
 
-export function RiskBadge({ level }) {
+export function RiskBadge({ level, score }) {
   if (!level) return null;
-  return <Badge tone={RISK_TONE[level] || "grey"}>{RISK_TEXT[level] || level}</Badge>;
+  const hasScore = score !== null && score !== undefined && score !== "" && level !== "new";
+  return <Badge tone={RISK_TONE[level] || "grey"}>{RISK_TEXT[level] || level}{hasScore ? ` · ${score}` : ""}</Badge>;
 }
 
 export function CourierBadge({ status }) {

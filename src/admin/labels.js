@@ -13,9 +13,9 @@ import { toast } from "./ui";
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 export function codAmount(o) {
-  if (o.codOverride !== null && o.codOverride !== undefined && o.codOverride !== "") return Number(o.codOverride) || 0;
+  if (o.codOverride !== null && o.codOverride !== undefined && o.codOverride !== "") return Math.max(0, Math.round(Number(o.codOverride) || 0));
   const paid = /paid/i.test(o.paymentStatus || "") && !/unpaid/i.test(o.paymentStatus || "");
-  return paid ? 0 : Number(o.total) || 0;
+  return paid ? 0 : Math.round(Number(o.total) || 0);
 }
 
 function trackLink(o, base) {

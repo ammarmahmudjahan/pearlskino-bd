@@ -4,7 +4,7 @@ import { adminCall } from "../../lib/adminApi";
 import { CourierBadge, CourierCard, RiskBadge, RiskCard, TellCustomerBar, COURIER_TEXT } from "./Courier";
 import BulkOrdersModal from "./BulkOrders";
 import BulkBookModal from "./BulkBook";
-import { printLabels } from "../labels";
+import { printLabels, codAmount } from "../labels";
 import { printOrders } from "../printing";
 import { downloadFile, formatDate, isBdMobile, money, normalizePhone, toCsv, whatsappLink } from "../../lib/format";
 import {
@@ -25,7 +25,6 @@ import {
   Toggle,
   act,
   askConfirm,
-  askText,
   toast,
   useAdmin,
   useDebounced,
@@ -452,20 +451,16 @@ function OrderModal({ orderId, onClose, onChanged }) {
     }
   }
 
+  /* one step: the reason is typed in the same card, no second pop-up */
+  const reopening = ["Cancelled", "Returned"].includes(o.status) && newStatus !== o.status;
+  const reasonNeeded = newStatus !== o.status && (newStatus === "Cancelled" || reopening);
+  const reasonMissing = reasonNeeded && reason.trim().length < 3;
+
   async function changeStatus() {
     if (newStatus === o.status) return;
 
-    let why = reason.trim();
-
-    if (["Cancelled"].includes(newStatus) && why.length < 3) {
-      why = (await askText({ title: "Why is this order cancelled?", message: "The customer can see this reason on the tracking page.", required: true, confirmLabel: "Cancel order", danger: true })) || "";
-      if (!why) return;
-    }
-
-    if (["Cancelled", "Returned"].includes(o.status) && why.length < 3) {
-      why = (await askText({ title: `Reopen this ${o.status.toLowerCase()} order?`, message: "Only the owner can do this. Please write a reason.", required: true })) || "";
-      if (!why) return;
-    }
+    const why = reason.trim();
+    if (reasonNeeded && why.length < 3) return;
 
     setBusy(true);
     const data = await act("orderStatus", { orderId: o.orderId, status: newStatus, reason: why, restock, notify }, `Status: ${newStatus}`);
@@ -534,7 +529,8 @@ function OrderModal({ orderId, onClose, onChanged }) {
           <StatusPill status={o.status} />
           <PayPill status={o.paymentStatus} />
           {o.trashed && <Badge tone="red">In trash</Badge>}
-          <RiskBadge level={o.riskLevel} />
+          <RiskBadge level={o.riskLevel} score={o.riskScore} />
+          <Badge tone={codAmount(o) > 0 ? "amber" : "green"}>{codAmount(o) > 0 ? `COD ${money(codAmount(o))}` : "Nothing to collect"}</Badge>
           <CourierBadge status={o.courierStatus} />
           <Badge>{o.source || "web"}</Badge>
           <span className="ad-muted">{formatDate(o.timestamp, true)}</span>
@@ -628,12 +624,12 @@ function OrderModal({ orderId, onClose, onChanged }) {
                       {ORDER_STATUSES.map((s) => <option key={s}>{s}</option>)}
                     </select>
                   </Field>
-                  <Field label="Reason / note (shown to customer for cancellations)">
-                    <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="optional" />
+                  <Field label={reasonNeeded ? (reopening ? "Reason for reopening (required)" : "Why is it cancelled? (required, the customer sees it)") : "Reason / note (shown to customer for cancellations)"}>
+                    <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={reasonNeeded ? "write a few words" : "optional"} style={reasonMissing ? { borderColor: "#c0564b" } : undefined} />
                   </Field>
                   {newStatus === "Returned" && <Toggle checked={restock} onChange={setRestock} label="Put items back in stock" />}
                   <Toggle checked={notify} onChange={setNotify} label="Tell the customer" hint="Email, and automatic WhatsApp if it is switched on in Settings" />
-                  <button type="button" className="ad-btn primary" disabled={busy || newStatus === o.status} onClick={changeStatus}>
+                  <button type="button" className="ad-btn primary" disabled={busy || newStatus === o.status || reasonMissing} onClick={changeStatus}>
                     Update status
                   </button>
                 </div>
@@ -998,7 +994,7 @@ export function Orders() {
                     </td>
                     <td>
                       {o.name}{" "}
-                      {(o.riskLevel === "high" || o.riskLevel === "medium") && <RiskBadge level={o.riskLevel} />}
+                      <RiskBadge level={o.riskLevel} score={o.riskScore} />
                       {o.needsNotify && <Badge tone="amber">Tell customer</Badge>}
                       <small>{o.phone}{o.phone2 ? ` / ${o.phone2}` : ""}{o.district || o.area ? ` · ${[o.area, o.district].filter(Boolean).join(", ")}` : ""}</small>
                     </td>
@@ -1006,7 +1002,10 @@ export function Orders() {
                       <small style={{ color: "inherit", fontSize: 12.5 }}>{o.products}</small>
                       {o.returns > 0 && <Badge tone="amber">{o.returns} return</Badge>}
                     </td>
-                    <td className="num">{money(o.total)}</td>
+                    <td className="num">
+                      {money(o.total)}
+                      <small style={{ fontWeight: 600, color: codAmount(o) > 0 ? "#8a5a00" : "#2f6b3f" }}>{codAmount(o) > 0 ? `COD ${money(codAmount(o))}` : "Paid"}</small>
+                    </td>
                     <td>
                       {o.payment}
                       <small><PayPill status={o.paymentStatus} /></small>

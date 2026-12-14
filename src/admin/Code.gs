@@ -9848,12 +9848,21 @@ function courierApplyStatus(orderId, ds, raw, via) {
     if ((ds === "delivered" || ds === "partial_delivered") && ["Confirmed", "Processing", "Shipped"].indexOf(from) !== -1) {
       to = "Delivered";
       patch.status = "Delivered";
+    } else if (ds === "cancelled" && ["New", "Confirmed", "Processing", "Shipped"].indexOf(from) !== -1) {
+      /* cancelled in the courier's panel: cancel the order here too, give the stock and coupon back */
+      to = "Cancelled";
+      patch.status = "Cancelled";
+      patch.cancelReason = "Cancelled at " + courierNameOf(row.courier);
+      if (restockOrder(row, orderView(row), "Order " + row.orderId + " cancelled at courier")) patch.stockApplied = "restocked";
+      if (row.coupon) couponAdjustUsed(row.coupon, -1);
     }
     T.orders.update(row._row, patch);
     if (changedKey) {
       let note = courierNameOf(row.courier) + " (" + via + "): " + (COURIER_TEXT[ds] || ds) + (raw ? " [" + clip(raw, 60) + "]" : "");
       if (ds === "partial_delivered") note += " - check the amount collected";
-      if (ds === "returned" || ds === "cancelled") note += " - mark the order Returned/Cancelled yourself so stock and returns are handled";
+      if (ds === "returned") note += " - mark the order Returned yourself once the parcel is back, so stock and returns are handled";
+      if (ds === "cancelled" && to) note += " - the order was cancelled here too and stock was given back";
+      else if (ds === "cancelled") note += " - check this order yourself";
       if (ds === "hold" || ds === "exceptional") note += " - needs your attention";
       addHistory(row.orderId, "Courier update", to ? from : "", to || ds, note, !!to);
       if (to) logActivity("order.status", row.orderId, from + " -> " + to + " (courier)");

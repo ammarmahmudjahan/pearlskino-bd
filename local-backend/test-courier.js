@@ -379,6 +379,8 @@ let fl = env.run("T.customerFlags.findBy('phone','01941000001')");
 check("two returned parcels -> auto-flag, NOT blocked", fl && /repeat returner/.test(fl.autoFlag) && !fl.blocked, fl);
 check("manager emailed", outbox().some((m) => /Repeat returner/.test(m.subject)), outbox().map((m) => m.subject));
 let nxt = order("01941000001", { clientRef: "ret9" });
+check("courier-cancelled parcels cancel the orders here too", rets.every((id) => get(id).status === "Cancelled" && /Cancelled at/.test(get(id).cancelReason)), rets.map((id) => [get(id).status, get(id).cancelReason]));
+check("cancel at courier gives stock back", rets.every((id) => get(id).stockApplied === "restocked"), rets.map((id) => get(id).stockApplied));
 check("flagged customer can still order", nxt.success);
 check("flag raises the risk", /Auto-flagged/.test(get(nxt.orderId).riskNotes), get(nxt.orderId).riskNotes);
 check("admin can clear the flag", A("customerFlag", { phone: "01941000001", autoFlag: "" }).success && !env.run("T.customerFlags.findBy('phone','01941000001')").autoFlag);
