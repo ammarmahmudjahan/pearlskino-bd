@@ -43,21 +43,23 @@
 }
 
 /* ---------- sidebar ---------- */
-/* the menu is fully open: it grows to its full height and scrolls together
-   with the page - it never has a scroll bar of its own */
+/* the menu stays in place while the page scrolls, and scrolls by itself
+   when it is taller than the screen */
 .ad-side {
-  position: static;
-  align-self: stretch;
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
   width: 246px;
-  height: auto;
-  min-height: 100vh;
+  height: 100vh;
+  min-height: 0;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   padding: 24px 14px 18px;
   background: var(--plum);
   color: #fff;
-  overflow: visible;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .ad-brand {
