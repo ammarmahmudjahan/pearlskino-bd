@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { useCustomer } from "../context/CustomerContext";
+import { useStore } from "../context/StoreContext";
 import { useContent } from "../content/context";
 import { useSeo } from "../hooks/useSeo";
 import { apiPost, ApiError } from "../lib/api";
@@ -60,9 +61,16 @@ export default function Track() {
 
   useSeo({ page: "track", noindex: true });
 
+  const navigate = useNavigate();
+  const { addToCart } = useStore();
+  const [mode, setMode] = useState(params.get("q") ? "code" : "order");
   const [orderId, setOrderId] = useState(params.get("order") || "");
+  const [code, setCode] = useState(params.get("q") || "");
+  const [person, setPerson] = useState("");
   const [phone, setPhone] = useState("");
   const [order, setOrder] = useState(null);
+  const [list, setList] = useState([]);
+  const [reorderNote, setReorderNote] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [editView, setEditView] = useState("form");
@@ -97,6 +105,24 @@ export default function Track() {
     }
   }, []);
 
+  /* tracking ID, or name + phone (the parcel QR code opens this page with ?q=<tracking id>) */
+  const find = useCallback(async (body) => {
+    setLoading(true);
+    setError("");
+
+    try {
+      const data = await apiPost({ action: "trackFind", ...body });
+      setList(data.orders || []);
+      setOrder((data.orders || [])[0] || null);
+    } catch (problem) {
+      setOrder(null);
+      setList([]);
+      setError(problem instanceof ApiError ? problem.message : "Something went wrong. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   /* the thank-you page links here with ?order=...&token=... - show the order right away */
   useEffect(() => {
     if (!firstRun.current) return;
@@ -106,6 +132,7 @@ export default function Track() {
     const token = params.get("token");
 
     if (id && token) lookup({ id, token });
+    else if (params.get("q")) find({ q: params.get("q") });
     // only once, when the page opens
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -121,13 +148,43 @@ export default function Track() {
 
     if (loading) return;
 
-    const id = orderId.trim();
     const number = normalizePhone(phone);
+
+    if (mode === "code") {
+      if (!code.trim()) return setError("Please enter your tracking ID.");
+      return find({ q: code.trim(), phone: number });
+    }
+
+    if (mode === "name") {
+      if (person.trim().length < 2) return setError("Please enter your name.");
+      if (!isBdMobile(number)) return setError("Please enter the phone number you used for the order.");
+      return find({ name: person.trim(), phone: number });
+    }
+
+    const id = orderId.trim();
 
     if (!id) return setError("Please enter your order number.");
     if (!isBdMobile(number)) return setError("Please enter the phone number you used for the order.");
 
+    setList([]);
     lookup({ id, phoneNumber: number });
+  }
+
+  /* put this order's items back in the bag and go to the bag */
+  function orderAgain(items) {
+    let added = 0;
+    const missed = [];
+
+    (items || []).forEach((item) => {
+      if (!item.id) return missed.push(item.name);
+      const result = addToCart(item.id, item.qty, item.variantId || "");
+      if (result.ok) added++;
+      else missed.push(item.name);
+    });
+
+    if (!added) return setReorderNote("Sorry, those items are not available right now.");
+    if (missed.length) setReorderNote(`Added to your bag. Not available now: ${missed.join(", ")}.`);
+    navigate("/cart");
   }
 
   const editing = content.isEditing;
@@ -155,29 +212,61 @@ export default function Track() {
 
         {!shown ? (
           <div className="track-card">
-            <form className="track-form contact-form" onSubmit={handleSubmit} noValidate>
-              <label>
-                <T k="track.f.order" as="span" />
-                <input
-                  value={orderId}
-                  onChange={(event) => setOrderId(event.target.value)}
-                  placeholder={ph.order}
-                  autoComplete="off"
-                  autoCapitalize="characters"
-                />
-              </label>
+            <div className="track-modes" role="tablist">
+              {[["order", "Order number"], ["code", "Tracking ID"], ["name", "Name & phone"]].map(([id, label]) => (
+                <button key={id} type="button" role="tab" aria-selected={mode === id} className={mode === id ? "on" : ""} onClick={() => { setMode(id); setError(""); }}>
+                  {label}
+                </button>
+              ))}
+            </div>
 
-              <label>
-                <T k="track.f.phone" as="span" />
-                <input
-                  type="tel"
-                  inputMode="tel"
-                  value={phone}
-                  onChange={(event) => setPhone(event.target.value)}
-                  placeholder={ph.phone}
-                  autoComplete="tel"
-                />
-              </label>
+            <form className="track-form contact-form" onSubmit={handleSubmit} noValidate>
+              {mode === "order" && (
+                <label>
+                  <T k="track.f.order" as="span" />
+                  <input
+                    value={orderId}
+                    onChange={(event) => setOrderId(event.target.value)}
+                    placeholder={ph.order}
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                  />
+                </label>
+              )}
+
+              {mode === "code" && (
+                <label>
+                  <span>Tracking ID</span>
+                  <input
+                    value={code}
+                    onChange={(event) => setCode(event.target.value)}
+                    placeholder="From your SMS, email or the parcel label"
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                  />
+                </label>
+              )}
+
+              {mode === "name" && (
+                <label>
+                  <span>Your name</span>
+                  <input value={person} onChange={(event) => setPerson(event.target.value)} placeholder="The name on the order" autoComplete="name" />
+                </label>
+              )}
+
+              {(mode !== "code" || /^PS-/i.test(code.trim())) && (
+                <label>
+                  <T k="track.f.phone" as="span" />
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    value={phone}
+                    onChange={(event) => setPhone(event.target.value)}
+                    placeholder={ph.phone}
+                    autoComplete="tel"
+                  />
+                </label>
+              )}
 
               {error && (
                 <p className="form-error" role="alert">
@@ -225,6 +314,14 @@ export default function Track() {
               </div>
 
               <StatusNote status={shown.status} className="track-status-note" />
+
+              {shown.courier && (shown.courier.text || shown.courier.name) && (
+                <p className="track-courier">
+                  <strong>{shown.courier.name}</strong>
+                  {shown.courier.text ? `: ${shown.courier.text}` : ""}
+                  {shown.trackingCode ? <span> · Tracking ID <b>{shown.trackingCode}</b></span> : null}
+                </p>
+              )}
 
               {shown.status === "Cancelled" && shown.cancelReason && (
                 <p className="track-reason">
@@ -338,6 +435,17 @@ export default function Track() {
               </section>
             </div>
 
+            {list.length > 1 && (
+              <div className="track-others">
+                <span>Your orders:</span>
+                {list.map((o) => (
+                  <button key={o.orderId} type="button" className={o.orderId === shown.orderId ? "on" : ""} onClick={() => setOrder(o)}>
+                    {o.orderId}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <footer className="track-result-foot">
               <p>
                 <T k="track.r.help" />{" "}
@@ -346,17 +454,25 @@ export default function Track() {
                 </Link>
               </p>
 
+              {!editing && shown.items?.some((i) => i.id) && (
+                <button type="button" className="hero-button" onClick={() => orderAgain(shown.items)}>
+                  Order again
+                </button>
+              )}
+
               <button
                 type="button"
                 className="hero-button secondary"
                 onClick={() => {
                   setOrder(null);
+                  setList([]);
                   setError("");
                 }}
               >
                 <T k="track.r.again" />
               </button>
             </footer>
+            {reorderNote && <p className="form-error" role="status">{reorderNote}</p>}
           </article>
         )}
       </section>

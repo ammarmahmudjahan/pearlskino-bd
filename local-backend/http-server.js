@@ -7,10 +7,13 @@
  */
 const http = require("http");
 const path = require("path");
+const fs = require("fs");
 const { createEnv } = require("./mock-gas");
+const fake = require("./fake-couriers.js");
 const PORT = Number(process.argv[2] || 8787);
 const file = process.argv[3] || path.join(__dirname, "workbook-live.json");
-const env = createEnv({ workbook: file, keepFormTab: true, fetchHandler: () => ({ code: 200, text: "{\"ok\":true}" }) });
+/* with no workbook-live.json the shop starts empty; Steadfast is a pretend one (nothing leaves this computer) */
+const env = createEnv({ workbook: fs.existsSync(file) ? file : undefined, keepFormTab: true, fetchHandler: (url, o) => fake.fetchHandler(url, o) });
 env.run("setupPearlSkino()");
 function cors(res) { res.setHeader("Access-Control-Allow-Origin", "*"); res.setHeader("Access-Control-Allow-Headers", "*"); res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS"); }
 http.createServer((req, res) => {

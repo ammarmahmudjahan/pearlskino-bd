@@ -58,8 +58,13 @@ export function todayKey() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/* Bangla digits (০-৯) to 0-9, so a number typed on a Bangla keyboard still works */
+export function toEnglishDigits(value) {
+  return String(value ?? "").replace(/[\u09E6-\u09EF]/g, (d) => String(d.charCodeAt(0) - 0x09e6));
+}
+
 export function normalizePhone(value) {
-  let p = String(value || "").replace(/[\s()-]/g, "");
+  let p = toEnglishDigits(value).replace(/[\s()-]/g, "");
   if (p.startsWith("+880")) p = `0${p.slice(4)}`;
   else if (/^880\d{10}$/.test(p)) p = `0${p.slice(3)}`;
   else if (/^\d{10}$/.test(p)) p = `0${p}`;

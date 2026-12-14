@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { adminCall } from "../../lib/adminApi";
+import { CourierBadge, CourierCard, RiskBadge, RiskCard, TellCustomerBar, COURIER_TEXT } from "./Courier";
+import BulkOrdersModal from "./BulkOrders";
+import BulkBookModal from "./BulkBook";
+import { printLabels } from "../labels";
 import { printOrders } from "../printing";
 import { downloadFile, formatDate, isBdMobile, money, normalizePhone, toCsv, whatsappLink } from "../../lib/format";
 import {
@@ -78,6 +82,18 @@ export function ProductPicker({ onPick, products }) {
   );
 }
 
+/* "Auto" or one of the couriers that are ready */
+function CourierSelect({ value, onChange, allLabel = "Auto-pick" }) {
+  const { data } = useLoad("courierConfig");
+  const list = (data?.couriers || []).filter((c) => c.ready && c.enabled);
+  return (
+    <select value={value || ""} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{allLabel}</option>
+      {list.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+    </select>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* manual order                                                         */
 /* ------------------------------------------------------------------ */
@@ -86,10 +102,16 @@ function NewOrderModal({ onClose, onDone }) {
   const [f, setF] = useState({
     name: "",
     phone: "",
+    phone2: "",
     whatsapp: "",
     email: "",
     address: "",
     area: "",
+    district: "",
+    codAmount: "",
+    weightKg: "",
+    courierPref: "",
+    courierNote: "",
     delivery: "Home Delivery",
     payment: "Cash on Delivery",
     paymentStatus: "Unpaid",
@@ -119,7 +141,12 @@ function NewOrderModal({ onClose, onDone }) {
     const data = await act(
       "orderCreate",
       {
-        customer: { name: f.name, phone: normalizePhone(f.phone), whatsapp: f.whatsapp, email: f.email, address: f.address, area: f.area },
+        customer: { name: f.name, phone: normalizePhone(f.phone), phone2: f.phone2 ? normalizePhone(f.phone2) : "", whatsapp: f.whatsapp, email: f.email, address: f.address, area: f.area },
+        district: f.district,
+        codAmount: f.codAmount === "" ? undefined : Number(f.codAmount),
+        weightKg: f.weightKg === "" ? undefined : Number(f.weightKg),
+        courierPref: f.courierPref,
+        courierNote: f.courierNote,
         items: items.map((i) => ({ id: i.id, variantId: i.variantId, qty: i.qty, price: i.price })),
         delivery: f.delivery,
         payment: f.payment,
@@ -154,12 +181,14 @@ function NewOrderModal({ onClose, onDone }) {
         <div className="ad-row">
           <Field label="Customer name *"><input value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
           <Field label="Mobile *"><input type="tel" value={f.phone} onChange={(e) => set("phone", e.target.value)} placeholder="01XXXXXXXXX" /></Field>
+          <Field label="Second phone (optional)"><input type="tel" value={f.phone2} onChange={(e) => set("phone2", e.target.value)} /></Field>
           <Field label="WhatsApp (optional)"><input type="tel" value={f.whatsapp} onChange={(e) => set("whatsapp", e.target.value)} /></Field>
           <Field label="Email (optional)"><input type="email" value={f.email} onChange={(e) => set("email", e.target.value)} /></Field>
         </div>
         <div className="ad-row">
           <Field label="Address"><input value={f.address} onChange={(e) => set("address", e.target.value)} /></Field>
           <Field label="Area / zone"><input value={f.area} onChange={(e) => set("area", e.target.value)} /></Field>
+          <Field label="District" hint="Leave empty to detect it from the address"><input value={f.district} onChange={(e) => set("district", e.target.value)} /></Field>
         </div>
 
         <div>
@@ -203,7 +232,13 @@ function NewOrderModal({ onClose, onDone }) {
             </select>
           </Field>
         </div>
-        <Field label="Note"><textarea value={f.note} onChange={(e) => set("note", e.target.value)} /></Field>
+        <div className="ad-row">
+          <Field label="Cash to collect (Tk)" hint="Empty = order total (0 if paid)"><input type="number" min="0" value={f.codAmount} onChange={(e) => set("codAmount", e.target.value)} /></Field>
+          <Field label="Weight (kg)"><input type="number" min="0" step="0.1" value={f.weightKg} onChange={(e) => set("weightKg", e.target.value)} placeholder="0.5" /></Field>
+          <Field label="Courier"><CourierSelect value={f.courierPref} onChange={(v) => set("courierPref", v)} /></Field>
+        </div>
+        <Field label="Note (customer's own request)"><textarea value={f.note} onChange={(e) => set("note", e.target.value)} /></Field>
+        <Field label="Special instruction for the courier"><input value={f.courierNote} maxLength={200} onChange={(e) => set("courierNote", e.target.value)} placeholder="e.g. call before coming, fragile" /></Field>
         <Toggle checked={f.notify} onChange={(v) => set("notify", v)} label="Send the normal new-order alerts" hint="Admin alert + customer confirmation email (if an email is given)" />
         <Toggle checked={f.skipStock} onChange={(v) => set("skipStock", v)} label="Do not reduce stock" hint="Use when the stock was already taken off by hand" />
       </div>
@@ -363,7 +398,8 @@ function OrderModal({ orderId, onClose, onChanged }) {
       setDetail(data);
       const o = data.order;
       setForm({
-        name: o.name, phone: o.phone, whatsapp: o.whatsapp || "", email: o.email || "", address: o.address || "", area: o.area || "",
+        name: o.name, phone: o.phone, phone2: o.phone2 || "", whatsapp: o.whatsapp || "", email: o.email || "", address: o.address || "", area: o.area || "",
+        district: o.district || "", codOverride: o.codOverride ?? "", weightKg: o.weightKg ?? "", courierNote: o.courierNote || "", courierPref: o.courierPref || "",
         note: o.note || "", adminNote: o.adminNote || "", trackingCode: o.trackingCode || "", paymentStatus: o.paymentStatus,
         payment: o.payment, delivery: o.delivery,
       });
@@ -402,7 +438,8 @@ function OrderModal({ orderId, onClose, onChanged }) {
   }
 
   async function saveDetails() {
-    const patch = { ...form };
+    const patch = { ...form, codOverride: form.codOverride === "" ? "" : Number(form.codOverride), weightKg: form.weightKg === "" ? "" : Number(form.weightKg) };
+    if (o.courierBookedAt) { delete patch.codOverride; delete patch.weightKg; delete patch.courierNote; delete patch.courierPref; }
     if (itemsEditable && itemsChanged) patch.items = items.map((i) => ({ id: i.id, variantId: i.variantId, qty: i.qty, price: i.price }));
 
     setBusy(true);
@@ -484,6 +521,7 @@ function OrderModal({ orderId, onClose, onChanged }) {
           <>
             <button type="button" className="ad-btn" onClick={() => printOrders([o], "invoice", detail.print)}>Print invoice</button>
             <button type="button" className="ad-btn" onClick={() => printOrders([o], "slip", detail.print)}>Packing slip</button>
+            <button type="button" className="ad-btn" onClick={() => printLabels([o], "a4", detail.print)}>Label + QR</button>
             {can("orders.trash") && !o.trashed && <button type="button" className="ad-btn danger" onClick={trash}>Trash</button>}
             {o.trashed && can("orders.trash") && <button type="button" className="ad-btn" onClick={restoreOrder}>Restore</button>}
             {o.trashed && can("orders.delete") && <button type="button" className="ad-btn danger" onClick={purge}>Delete forever</button>}
@@ -491,10 +529,13 @@ function OrderModal({ orderId, onClose, onChanged }) {
           </>
         }
       >
+        <TellCustomerBar o={o} detail={detail} reload={load} onChanged={onChanged} />
         <div className="ad-btn-row" style={{ marginBottom: 14 }}>
           <StatusPill status={o.status} />
           <PayPill status={o.paymentStatus} />
           {o.trashed && <Badge tone="red">In trash</Badge>}
+          <RiskBadge level={o.riskLevel} />
+          <CourierBadge status={o.courierStatus} />
           <Badge>{o.source || "web"}</Badge>
           <span className="ad-muted">{formatDate(o.timestamp, true)}</span>
         </div>
@@ -506,12 +547,14 @@ function OrderModal({ orderId, onClose, onChanged }) {
                 <div className="ad-row">
                   <Field label="Name"><input value={form.name} disabled={!canEdit} onChange={(e) => set("name", e.target.value)} /></Field>
                   <Field label="Mobile"><input value={form.phone} disabled={!canEdit} onChange={(e) => set("phone", e.target.value)} /></Field>
+                  <Field label="Second phone"><input value={form.phone2} disabled={!canEdit} onChange={(e) => set("phone2", e.target.value)} /></Field>
                   <Field label="WhatsApp (optional)"><input value={form.whatsapp} disabled={!canEdit} onChange={(e) => set("whatsapp", e.target.value)} /></Field>
                   <Field label="Email (optional)"><input value={form.email} disabled={!canEdit} onChange={(e) => set("email", e.target.value)} /></Field>
                 </div>
                 <div className="ad-row">
                   <Field label="Address"><textarea rows={2} value={form.address} disabled={!canEdit} onChange={(e) => set("address", e.target.value)} /></Field>
                   <Field label="Area"><input value={form.area} disabled={!canEdit} onChange={(e) => set("area", e.target.value)} /></Field>
+                  <Field label="District" hint="Used to match the courier area"><input value={form.district} disabled={!canEdit} onChange={(e) => set("district", e.target.value)} placeholder="auto from address" /></Field>
                 </div>
                 {o.note && <div className="ad-note"><strong>Customer note:</strong> {o.note}</div>}
                 {detail.customer?.blocked && <div className="ad-note bad">This customer is blocked. {detail.customer.note}</div>}
@@ -574,6 +617,9 @@ function OrderModal({ orderId, onClose, onChanged }) {
           </div>
 
           <div>
+            <RiskCard detail={detail} orderId={o.orderId} reload={load} />
+            <CourierCard detail={detail} o={o} canEdit={canEdit} reload={load} onChanged={onChanged} />
+
             {canEdit && (
               <Card title="Change status">
                 <div className="ad-form">
@@ -614,6 +660,12 @@ function OrderModal({ orderId, onClose, onChanged }) {
                   </Field>
                 </div>
                 {o.payRef && <div className="ad-note">bKash payment reference: <b>{o.payRef}</b></div>}
+                <div className="ad-row">
+                  <Field label="Cash to collect (Tk)" hint="Empty = order total (0 if paid)"><input type="number" min="0" value={form.codOverride} disabled={!canEdit || Boolean(o.courierBookedAt)} onChange={(e) => set("codOverride", e.target.value)} /></Field>
+                  <Field label="Weight (kg)"><input type="number" min="0" step="0.1" value={form.weightKg} disabled={!canEdit || Boolean(o.courierBookedAt)} onChange={(e) => set("weightKg", e.target.value)} placeholder="0.5" /></Field>
+                </div>
+                {!o.courierBookedAt && <Field label="Courier"><CourierSelect value={form.courierPref} onChange={(v) => set("courierPref", v)} /></Field>}
+                <Field label="Special instruction for the courier"><input value={form.courierNote} maxLength={200} disabled={!canEdit || Boolean(o.courierBookedAt)} onChange={(e) => set("courierNote", e.target.value)} /></Field>
                 <Field label="Courier tracking code"><input value={form.trackingCode} disabled={!canEdit} onChange={(e) => set("trackingCode", e.target.value)} /></Field>
                 <Field label="Private admin note"><textarea rows={2} value={form.adminNote} disabled={!canEdit} onChange={(e) => set("adminNote", e.target.value)} /></Field>
               </div>
@@ -753,9 +805,18 @@ export function Orders() {
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState(() => new Set());
   const [bulkStatus, setBulkStatus] = useState(false);
+  const [bulkBook, setBulkBook] = useState(false);
+  const [bulkAdd, setBulkAdd] = useState(false);
+  const [courierF, setCourierF] = useState("");
+  const [cStatusF, setCStatusF] = useState("");
+  const [riskF, setRiskF] = useState("");
+  const [bookedF, setBookedF] = useState("");
+  const [toldF, setToldF] = useState(false);
+  const [loc, setLoc] = useState("");
   const query = useDebounced(q);
+  const locQuery = useDebounced(loc);
 
-  useEffect(() => setPage(1), [tab, pay, query, trashed, from, to]);
+  useEffect(() => setPage(1), [tab, pay, query, trashed, from, to, courierF, cStatusF, riskF, bookedF, toldF, locQuery]);
 
   const orders = useMemo(() => (data?.orders || []).filter((o) => (trashed ? o.trashed : !o.trashed)), [data, trashed]);
 
@@ -776,10 +837,22 @@ export function Orders() {
         if (from && day < from) return false;
         if (to && day > to) return false;
       }
+      if (courierF && (o.courier || "") !== courierF) return false;
+      if (cStatusF && (o.courierStatus || "") !== cStatusF) return false;
+      if (riskF && (o.riskLevel || "") !== riskF) return false;
+      if (bookedF === "booked" && !o.courierBookedAt) return false;
+      if (bookedF === "unbooked" && (o.courierBookedAt || o.delivery === "Pickup" || !["New", "Confirmed", "Processing"].includes(o.status))) return false;
+      if (toldF && !o.needsNotify) return false;
+      const place = locQuery.trim().toLowerCase();
+      if (place && !`${o.address} ${o.area} ${o.district}`.toLowerCase().includes(place)) return false;
       if (!needle) return true;
-      return `${o.orderId} ${o.name} ${o.phone} ${o.email} ${o.products} ${o.area} ${o.trackingCode}`.toLowerCase().includes(needle);
+      return `${o.orderId} ${o.name} ${o.phone} ${o.phone2 || ""} ${o.whatsapp || ""} ${o.email} ${o.products} ${o.area} ${o.trackingCode} ${o.consignmentId || ""}`.toLowerCase().includes(needle);
     });
-  }, [orders, tab, pay, query, from, to]);
+  }, [orders, tab, pay, query, from, to, courierF, cStatusF, riskF, bookedF, toldF, locQuery]);
+
+  const toldCount = useMemo(() => orders.filter((o) => o.needsNotify).length, [orders]);
+  const filtersOn = Boolean(courierF || cStatusF || riskF || bookedF || toldF || loc);
+  const courierNames = useMemo(() => [...new Set(orders.map((o) => o.courier).filter(Boolean))].map((id) => [id, orders.find((o) => o.courier === id)?.courierName || id]), [orders]);
 
   const rangeTotal = useMemo(
     () => filtered.filter((o) => !["Cancelled", "Returned"].includes(o.status)).reduce((sum, o) => sum + (Number(o.total) || 0), 0),
@@ -802,8 +875,8 @@ export function Orders() {
   }
 
   function exportCsv() {
-    const head = ["Order", "Date", "Status", "Name", "Phone", "Email", "Address", "Area", "Items", "Subtotal", "Discount", "Coupon", "Delivery", "Total", "Payment", "Payment status", "Tracking", "Note"];
-    const rows = filtered.map((o) => [o.orderId, o.timestamp, o.status, o.name, o.phone, o.email, o.address, o.area, o.products, o.subtotal, o.discount, o.coupon, o.deliveryCharge, o.total, o.payment, o.paymentStatus, o.trackingCode, o.note]);
+    const head = ["Order", "Date", "Status", "Name", "Phone", "Phone 2", "Email", "Address", "Area", "District", "Items", "Subtotal", "Discount", "Coupon", "Delivery", "Total", "COD to collect", "Payment", "Payment status", "Courier", "Tracking", "Courier status", "Risk", "Note"];
+    const rows = filtered.map((o) => [o.orderId, o.timestamp, o.status, o.name, o.phone, o.phone2, o.email, o.address, o.area, o.district, o.products, o.subtotal, o.discount, o.coupon, o.deliveryCharge, o.total, o.codOverride ?? (o.paymentStatus === "Paid" ? 0 : o.total), o.payment, o.paymentStatus, o.courierName, o.trackingCode, o.courierStatusText, o.riskLevel, o.note]);
     downloadFile(`orders-${new Date().toISOString().slice(0, 10)}.csv`, toCsv([head, ...rows]));
   }
 
@@ -814,6 +887,9 @@ export function Orders() {
         <button type="button" className="ad-btn" onClick={exportCsv} disabled={!filtered.length}>Export CSV</button>
         {can("orders.trash") && (
           <button type="button" className="ad-btn" onClick={() => setTrashed((v) => !v)}>{trashed ? "Back to orders" : "Trash"}</button>
+        )}
+        {can("orders.bulk") && !trashed && (
+          <button type="button" className="ad-btn" onClick={() => setBulkAdd(true)}>+ Add many</button>
         )}
         {can("orders.edit") && !trashed && (
           <button type="button" className="ad-btn primary" onClick={() => setCreating(true)}>+ New order</button>
@@ -828,7 +904,37 @@ export function Orders() {
           <option value="">Any payment</option>
           {PAYMENT_STATUSES.map((s) => <option key={s}>{s}</option>)}
         </select>
+        <input type="search" placeholder="Location: district, area, address…" value={loc} onChange={(e) => setLoc(e.target.value)} />
       </div>
+
+      {!trashed && (
+        <div className="ad-toolbar">
+          <select value={courierF} onChange={(e) => setCourierF(e.target.value)} aria-label="Courier">
+            <option value="">Any courier</option>
+            {courierNames.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+          <select value={cStatusF} onChange={(e) => setCStatusF(e.target.value)} aria-label="Courier status">
+            <option value="">Any parcel status</option>
+            {Object.entries(COURIER_TEXT).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+          <select value={bookedF} onChange={(e) => setBookedF(e.target.value)} aria-label="Booking">
+            <option value="">Booked or not</option>
+            <option value="unbooked">Ready to book (not booked)</option>
+            <option value="booked">Already booked</option>
+          </select>
+          <select value={riskF} onChange={(e) => setRiskF(e.target.value)} aria-label="Risk">
+            <option value="">Any risk</option>
+            <option value="high">High risk</option>
+            <option value="medium">Medium risk</option>
+            <option value="low">Low risk</option>
+            <option value="new">New / unknown</option>
+          </select>
+          <button type="button" className={`ad-chipbtn ${toldF ? "on" : ""}`} onClick={() => setToldF((v) => !v)}>
+            Customer not told{toldCount ? ` (${toldCount})` : ""}
+          </button>
+          {filtersOn && <button type="button" className="ad-chipbtn clear" onClick={() => { setCourierF(""); setCStatusF(""); setRiskF(""); setBookedF(""); setToldF(false); setLoc(""); }}>✕ Clear filters</button>}
+        </div>
+      )}
 
       <div className="ad-daterow">
         <label>From <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
@@ -844,8 +950,15 @@ export function Orders() {
       {picked.length > 0 && !trashed && (
         <div className="ad-note ad-bulkbar">
           <b>{picked.length} selected</b>
-          <button type="button" className="ad-btn small primary" onClick={() => printOrders(picked, "slip", data?.print)}>Print packing slips</button>
-          <button type="button" className="ad-btn small" onClick={() => printOrders(picked, "invoice", data?.print)}>Print invoices</button>
+          {picked.length < filtered.length && <button type="button" className="ad-btn small" onClick={() => setSelected(new Set(filtered.map((o) => o.orderId)))}>Select all {filtered.length} matching</button>}
+          {can("orders.courier") && <button type="button" className="ad-btn small primary" onClick={() => setBulkBook(true)}>Book with courier…</button>}
+          <button type="button" className="ad-btn small" onClick={() => printOrders(picked, "slip", data?.print)}>Packing slips</button>
+          <button type="button" className="ad-btn small" onClick={() => printOrders(picked, "invoice", data?.print)}>Invoices</button>
+          <button type="button" className="ad-btn small" onClick={() => printLabels(picked, "a4", data?.print)}>Labels + QR (A4)</button>
+          <button type="button" className="ad-btn small" onClick={() => printLabels(picked, "thermal", data?.print)}>Labels (thermal)</button>
+          {can("orders.notify") && picked.some((o) => o.needsNotify) && (
+            <button type="button" className="ad-btn small" onClick={async () => { if (await act("orderMarkNotified", { orderIds: picked.map((o) => o.orderId) }, "Marked as told.")) { setSelected(new Set()); reload(); } }}>I told these customers</button>
+          )}
           {can("orders.edit") && <button type="button" className="ad-btn small" onClick={() => setBulkStatus(true)}>Change status…</button>}
           <button type="button" className="ad-btn small ghost" onClick={() => setSelected(new Set())}>Clear</button>
         </div>
@@ -873,7 +986,7 @@ export function Orders() {
               </thead>
               <tbody>
                 {shown.map((o) => (
-                  <tr key={o.orderId} className="click" onClick={() => setOpenId(o.orderId)}>
+                  <tr key={o.orderId} className={`click ${o.needsNotify ? "cr-hot" : ""}`} onClick={() => setOpenId(o.orderId)}>
                     {!trashed && (
                       <td onClick={(e) => e.stopPropagation()}>
                         <input type="checkbox" checked={selected.has(o.orderId)} onChange={() => toggle(o.orderId)} aria-label={`Select ${o.orderId}`} />
@@ -884,8 +997,10 @@ export function Orders() {
                       <small>{formatDate(o.timestamp, true)}</small>
                     </td>
                     <td>
-                      {o.name}
-                      <small>{o.phone}{o.area ? ` · ${o.area}` : ""}</small>
+                      {o.name}{" "}
+                      {(o.riskLevel === "high" || o.riskLevel === "medium") && <RiskBadge level={o.riskLevel} />}
+                      {o.needsNotify && <Badge tone="amber">Tell customer</Badge>}
+                      <small>{o.phone}{o.phone2 ? ` / ${o.phone2}` : ""}{o.district || o.area ? ` · ${[o.area, o.district].filter(Boolean).join(", ")}` : ""}</small>
                     </td>
                     <td style={{ maxWidth: 260 }}>
                       <small style={{ color: "inherit", fontSize: 12.5 }}>{o.products}</small>
@@ -896,7 +1011,11 @@ export function Orders() {
                       {o.payment}
                       <small><PayPill status={o.paymentStatus} /></small>
                     </td>
-                    <td><StatusPill status={o.status} /></td>
+                    <td>
+                      <StatusPill status={o.status} />
+                      {o.courierStatus && <small><CourierBadge status={o.courierStatus} /></small>}
+                      {o.courier && <small>{o.courierName}{o.trackingCode ? ` · ${o.trackingCode}` : ""}</small>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -914,6 +1033,14 @@ export function Orders() {
           onDone={() => { setBulkStatus(false); setSelected(new Set()); reload(); }}
         />
       )}
+      {bulkBook && (
+        <BulkBookModal
+          orders={picked}
+          onClose={() => setBulkBook(false)}
+          onDone={() => { setBulkBook(false); setSelected(new Set()); reload(); }}
+        />
+      )}
+      {bulkAdd && <BulkOrdersModal onClose={() => setBulkAdd(false)} onDone={() => { setBulkAdd(false); reload(); }} />}
       {creating && (
         <NewOrderModal
           onClose={() => setCreating(false)}

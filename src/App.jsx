@@ -24,6 +24,7 @@ const Contact = lazy(() => import("./pages/Contact"));
 const FAQ = lazy(() => import("./pages/FAQ"));
 const Account = lazy(() => import("./pages/Account"));
 const Track = lazy(() => import("./pages/Track"));
+const Landing = lazy(() => import("./pages/Landing"));
 const Admin = lazy(() => import("./admin/Admin"));
 
 /* =========================================================
@@ -101,6 +102,7 @@ function AppShell() {
             <Route path="/faq" element={<FAQ />} />
             <Route path="/account" element={<Account />} />
             <Route path="/track" element={<Track />} />
+            <Route path="/lp/:slug" element={<Landing />} />
             <Route path="/admin" element={<Admin />} />
             <Route path="/maintenance" element={content.editMode ? <Maintenance /> : <NotFound />} />
             <Route path="*" element={<NotFound />} />

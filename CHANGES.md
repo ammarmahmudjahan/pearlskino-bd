@@ -1,3 +1,19 @@
+## v5.2.0-courier (copy, not live)
+Courier integration version. Staging only until you have tested it. See SKY-NOTES.md.
+
+* **Couriers window** in admin: keys, enable/disable, test mode, "Save & test" for Steadfast, Pathao, RedX, eCourier (Paperfly and Carrybee are slots until their API documents arrive). Rules (auto-pick / fixed / priority), fraud settings, tracking emails, daily digest, hourly sync trigger, Steadfast webhook.
+* **Fraud check** per courier and combined, cached 14 days, optionally at checkout. Auto-flag repeat returners (never blocks).
+* **Orders**: second phone, district (auto-detected), COD amount, weight, courier choice + courier instruction; filters by courier, parcel status, risk, booked/not, location, "customer not told"; select all matching; book many with one courier or one per order; A4/thermal labels with QR; "I told them" and WhatsApp/email "Tell customer" bar; red highlight when a customer has not been told.
+* **Add many orders**: paste from Excel/Sheets, paste Facebook/Messenger text, upload CSV/Excel, type in a table. Checked before saving, safe to resend (no duplicates), logged in the Bulk Orders tab.
+* **Customer tracking**: by order number + phone, by tracking ID (QR on label opens it), or by name + phone. Live courier status, "Order again" button. Status emails go out on key courier events.
+* **Reports**: needs-attention list, return/RTO rate per courier and district, COD collected vs paid out.
+* Checkout: second phone, email nudge. New sheet tabs: Courier Areas, Bulk Orders (plus Customer Risk, Courier Log, Landing Pages from v5.1). API_VERSION 5.2.0-courier. Backend self-test: `node local-backend/test-courier.js` (210 checks against fake couriers).
+
+---
+
+## v5.1.0-sky (copy, not live)
+Risk score, Steadfast courier booking + status sync + health, landing pages. See SKY-NOTES.md.
+
 # What changed (v4 → v5: one workbook for everything)
 
 * **The Google Sheet is now the single source of truth.** The Business Manager workbook (Settings, Products, Batches, Batch Plan, Purchases, Sales Log, Inventory, Batch Review, Expenses, Investments, Dashboard) and the shop share the same tabs. Edit a price, stock, status, visibility, name or picture in the sheet and it reaches the storefront and admin within seconds (installable edit trigger + 5-minute safety tick + short cache). Edit in admin and the same cells change in the sheet; formula columns are never overwritten and rows are never deleted.

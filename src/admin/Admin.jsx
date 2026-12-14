@@ -23,6 +23,8 @@ import { Coupons, Banners } from "./pages/Marketing";
 import { Reviews, Messages } from "./pages/Inbox";
 import SiteText from "./pages/SiteText";
 import Settings from "./pages/Settings";
+import LandingPages from "./pages/Landing";
+import Couriers from "./pages/Couriers";
 import Reports from "./pages/Reports";
 import Finance from "./pages/Finance";
 import { Team, Activity, Backups, Password } from "./pages/Team";
@@ -39,6 +41,8 @@ const ICONS = {
   abandoned: "M3 4h2l2.4 11h10.2L20 7H6.2M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm9 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
   coupons: "M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3v3zm6-1v8m6-8v8",
   banners: "M3 5h18v14H3V5zm0 10 5-5 4 4 3-3 6 6",
+  landing: "M4 4h16v16H4V4zm0 5h16M9 9v11",
+  couriers: "M2 7h11v9H2V7zm11 3h4l3 3v3h-7v-6zM6 19a1.7 1.7 0 1 0 0-3.4 1.7 1.7 0 0 0 0 3.4zm11 0a1.7 1.7 0 1 0 0-3.4 1.7 1.7 0 0 0 0 3.4z",
   reviews: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3z",
   messages: "M3 5h18v12H8l-5 4V5z",
   text: "M5 5h14M12 5v14m-4 0h8",
@@ -64,6 +68,7 @@ function Icon({ name }) {
 const PAGES = [
   { id: "dashboard", label: "Dashboard", perm: "orders.view", group: "Sales", comp: Dashboard },
   { id: "orders", label: "Orders", perm: "orders.view", group: "Sales", comp: Orders, badge: "newOrders" },
+  { id: "couriers", label: "Couriers", perm: "orders.courier", group: "Sales", comp: Couriers, badge: "parcelsAttention" },
   { id: "returns", label: "Returns & refunds", perm: "orders.view", group: "Sales", comp: Returns, badge: "openReturns" },
   { id: "customers", label: "Customers", perm: "customers.view", group: "Sales", comp: Customers },
   { id: "abandoned", label: "Abandoned carts", perm: "customers.view", group: "Sales", comp: Abandoned, badge: "abandonedOpen" },
@@ -71,6 +76,7 @@ const PAGES = [
   { id: "categories", label: "Categories", perm: "products.view", group: "Catalog", comp: Categories },
   { id: "inventory", label: "Inventory", perm: "inventory.view", group: "Catalog", comp: Inventory, badge: "lowStock" },
   { id: "coupons", label: "Coupons", perm: "coupons.manage", group: "Marketing", comp: Coupons },
+  { id: "landing", label: "Landing pages", perm: "banners.manage", group: "Marketing", comp: LandingPages },
   { id: "banners", label: "Home banners", perm: "banners.manage", group: "Marketing", comp: Banners },
   { id: "reviews", label: "Reviews", perm: "reviews.moderate", group: "Marketing", comp: Reviews, badge: "pendingReviews" },
   { id: "messages", label: "Messages", perm: "messages.manage", group: "Marketing", comp: Messages, badge: "newMessages" },
@@ -246,6 +252,7 @@ export default function Admin() {
         pendingReviews: d.pendingReviews || 0,
         newMessages: d.newMessages || 0,
         abandonedOpen: d.abandonedOpen || 0,
+        parcelsAttention: d.parcelsAttention || 0,
         stockAlertsWaiting: d.stockAlertsWaiting || 0,
       });
       setWarnings(d.warnings || {});

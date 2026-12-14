@@ -461,3 +461,12 @@
     top: 13px;
   }
 }
+
+/* tracking by ID / name + phone */
+.track-modes{display:flex;gap:6px;margin:0 0 14px;border-bottom:1px solid var(--pk-line,#eadff0)}
+.track-modes button{background:none;border:0;border-bottom:2px solid transparent;padding:9px 12px;font:inherit;font-size:14px;color:var(--pk-soft,#817682);cursor:pointer}
+.track-modes button.on{color:var(--pk-plum,#302936);border-bottom-color:var(--pk-rose,#9c82aa);font-weight:600}
+.track-courier{margin:10px 0 0;padding:10px 14px;background:var(--pk-card,#faf6fb);border:1px solid var(--pk-line,#eadff0);border-radius:12px;font-size:14.5px}
+.track-others{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 0;font-size:13.5px}
+.track-others button{border:1px solid var(--pk-line,#eadff0);background:#fff;border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;cursor:pointer}
+.track-others button.on{background:var(--pk-plum,#302936);color:#fff;border-color:var(--pk-plum,#302936)}

@@ -133,7 +133,7 @@ function Zones({ zones, onChange }) {
 
 /* ---------- notifications ---------- */
 function Notifications({ s, set, secrets, channelReady, triggers, reload }) {
-  const { can } = useAdmin();
+  const { can, go } = useAdmin();
   const [secretEdits, setSecretEdits] = useState({});
   const [testPhone, setTestPhone] = useState("");
   const log = useLoad("notificationLog", { limit: 40 });
@@ -275,7 +275,12 @@ function Notifications({ s, set, secrets, channelReady, triggers, reload }) {
         </Card>
       )}
 
-      <Card title="5. Automatic jobs" sub="Order IDs for Google-Form orders, the daily backup.">
+      <Card title="5. Couriers" sub="Steadfast, Pathao, RedX, eCourier: keys, rules, fraud check and tracking emails.">
+        <p className="ad-muted" style={{ marginTop: 0 }}>All courier settings now live in one place, with a test button for each courier.</p>
+        <button type="button" className="ad-btn primary" onClick={() => go("couriers")}>Open Couriers</button>
+      </Card>
+
+      <Card title="6. Automatic jobs" sub="Order IDs for Google-Form orders, the daily backup.">
         <div className="ad-btn-row" style={{ marginBottom: 10 }}>
           <Badge tone={triggers?.formSubmit ? "green" : "amber"}>Form-order alerts {triggers?.formSubmit ? "on" : "off"}</Badge>
           <Badge tone={triggers?.daily ? "green" : "amber"}>Daily backup {triggers?.daily ? "on" : "off"}</Badge>

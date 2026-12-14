@@ -279,7 +279,8 @@ function createEnv(opts = {}) {
         }),
         timeBased: () => ({
           everyDays: () => ({ atHour: () => ({ create: () => { t.kind = "daily"; state.triggers.push(t); return t; } }) }),
-          everyMinutes: () => ({ create: () => { t.kind = "tick"; state.triggers.push(t); return t; } })
+          everyMinutes: () => ({ create: () => { t.kind = "tick"; state.triggers.push(t); return t; } }),
+          everyHours: () => ({ create: () => { t.kind = "hourly"; state.triggers.push(t); return t; } })
         })
       };
       return b;

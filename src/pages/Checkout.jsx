@@ -80,7 +80,7 @@ export default function Checkout() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
-  const [form, setForm] = useState({ name: "", phone: "", email: "", whatsapp: "", address: "", area: "", note: "" });
+  const [form, setForm] = useState({ name: "", phone: "", phone2: "", email: "", whatsapp: "", address: "", area: "", note: "" });
   const [sameWhatsapp, setSameWhatsapp] = useState(false);
   const [delivery, setDelivery] = useState("Home Delivery");
   const [payment, setPayment] = useState("");
@@ -250,6 +250,8 @@ export default function Checkout() {
     if (!form.name.trim() || form.name.trim().length < 2) return setError("Please enter your full name.");
     if (!isBdMobile(phone)) return setError("Please enter a valid mobile number, like 01XXXXXXXXX.");
     if (whatsapp && !isBdMobile(whatsapp)) return setError("The WhatsApp number does not look right. Fix it or leave it empty.");
+    const phone2 = normalizePhone(form.phone2);
+    if (phone2 && !isBdMobile(phone2)) return setError("The second phone number does not look right. Fix it or leave it empty.");
     if (!pickup && form.address.trim().length < 5) return setError("Please enter your delivery address.");
     if (!payment) return setError("Please choose how you would like to pay.");
     if (payment === "bKash" && !/^[A-Za-z0-9]{6,40}$/.test(bkash.trxId.trim())) {
@@ -268,6 +270,7 @@ export default function Checkout() {
         customer: {
           name: form.name.trim(),
           phone,
+          phone2,
           email: form.email.trim(),
           whatsapp,
           address: form.address.trim(),
@@ -552,6 +555,27 @@ export default function Checkout() {
             </div>
 
             <div className="checkout-field">
+              <label htmlFor="checkout-phone2">
+                <span>{number()}</span>
+                Second phone number
+                <small>
+                  <T k="checkout.optional" />
+                </small>
+              </label>
+              <input
+                id="checkout-phone2"
+                type="tel"
+                name="phone2"
+                value={form.phone2}
+                onChange={change}
+                placeholder="01XXXXXXXXX"
+                inputMode="tel"
+                autoComplete="off"
+              />
+              <p className="checkout-hint">The courier can call this if the first number is busy.</p>
+            </div>
+
+            <div className="checkout-field">
               <label htmlFor="checkout-whatsapp">
                 <span>{number()}</span>
                 <T k="checkout.f.whatsapp" />
@@ -597,6 +621,7 @@ export default function Checkout() {
                 placeholder={ph.email}
                 autoComplete="email"
               />
+              <p className="checkout-hint">Add your email to get tracking updates automatically. No email? We will message you on WhatsApp.</p>
             </div>
 
             <div className="checkout-options">

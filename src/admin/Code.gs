@@ -29,7 +29,7 @@
    the spreadsheet and never sent to the browser.
    ========================================================= */
 
-const API_VERSION = "5.0.0";
+const API_VERSION = "5.2.0-courier";
 
 const CONFIG = {
   SETTINGS_SHEET_NAME: "Store Settings",
@@ -80,7 +80,7 @@ const CONFIG = {
 const PERMISSIONS = {
   owner: ["*"],
   manager: [
-    "orders.view", "orders.edit", "orders.trash", "orders.notify",
+    "orders.view", "orders.edit", "orders.trash", "orders.notify", "orders.courier", "orders.bulk",
     "products.view", "products.edit", "products.delete",
     "inventory.view", "inventory.adjust",
     "customers.view", "customers.edit", "customers.broadcast",
@@ -89,7 +89,7 @@ const PERMISSIONS = {
     "settings.edit", "notifications.test", "activity.view", "backups.view"
   ],
   staff: [
-    "orders.view", "orders.edit", "orders.notify",
+    "orders.view", "orders.edit", "orders.notify", "orders.courier", "orders.bulk",
     "products.view", "inventory.view",
     "customers.view", "messages.manage", "reviews.moderate", "reports.view"
   ]
@@ -134,7 +134,26 @@ const SCHEMAS = {
     { k: "stockApplied", h: "Stock Applied" },
     { k: "idemKey", h: "Idempotency Key" },
     { k: "trackingCode", h: "Tracking Code" },
-    { k: "updatedAt", h: "Updated At" }
+    { k: "updatedAt", h: "Updated At" },
+    { k: "courier", h: "Courier" },
+    { k: "consignmentId", h: "Consignment ID" },
+    { k: "courierStatus", h: "Courier Status" },
+    { k: "courierBookedAt", h: "Courier Booked At" },
+    { k: "riskScore", h: "Risk Score", t: "num" },
+    { k: "riskLevel", h: "Risk Level" },
+    { k: "riskNotes", h: "Risk Notes", t: "text" },
+    { k: "phone2", h: "Phone 2", t: "phone" },
+    { k: "district", h: "District" },
+    { k: "courierPref", h: "Courier Choice" },
+    { k: "courierNote", h: "Courier Instruction", t: "text" },
+    { k: "codOverride", h: "COD Amount" },
+    { k: "weightKg", h: "Weight (kg)" },
+    { k: "courierFee", h: "Courier Fee" },
+    { k: "courierRaw", h: "Courier Raw Status" },
+    { k: "courierArea", h: "Courier Area", t: "json" },
+    { k: "notifiedKey", h: "Customer Told" },
+    { k: "courierPaidAt", h: "Courier Paid At" },
+    { k: "courierPaidRef", h: "Courier Paid Ref" }
   ],
 
   products: [
@@ -375,6 +394,70 @@ const SCHEMAS = {
     { k: "disabled", h: "Disabled", t: "bool" }
   ],
 
+  /* courier fraud-score cache: one row per phone, overwritten (never grows per order) */
+  customerRisk: [
+    { k: "phone", h: "Phone", t: "phone" },
+    { k: "checkedAt", h: "Checked At" },
+    { k: "source", h: "Source" },
+    { k: "state", h: "State" },
+    { k: "deliveredCount", h: "Delivered", t: "num" },
+    { k: "cancelledCount", h: "Cancelled", t: "num" },
+    { k: "deliveryRatio", h: "Delivery %", t: "num" },
+    { k: "cancellationRatio", h: "Cancellation %", t: "num" },
+    { k: "totalReports", h: "Fraud Reports", t: "num" },
+    { k: "volumeBand", h: "Volume Band" },
+    { k: "score", h: "Courier Score", t: "num" },
+    { k: "level", h: "Courier Level" },
+    { k: "note", h: "Note", t: "text" }
+  ],
+
+  /* only failures and important events are logged here (kept to the latest ~200 rows) */
+  courierLog: [
+    { k: "time", h: "Time" },
+    { k: "courier", h: "Courier" },
+    { k: "orderId", h: "Order ID" },
+    { k: "event", h: "Event" },
+    { k: "detail", h: "Detail", t: "text" }
+  ],
+
+  /* area / city / thana lists fetched from the couriers on demand (so addresses can be matched) */
+  courierAreas: [
+    { k: "courier", h: "Courier" },
+    { k: "kind", h: "Kind" },
+    { k: "id", h: "ID" },
+    { k: "name", h: "Name" },
+    { k: "parentId", h: "Parent ID" },
+    { k: "parentName", h: "Parent" }
+  ],
+
+  /* every order created from the bulk tool, with what happened to it */
+  bulkOrders: [
+    { k: "batchId", h: "Batch" },
+    { k: "time", h: "Time" },
+    { k: "by", h: "By" },
+    { k: "orderId", h: "Order ID" },
+    { k: "name", h: "Name" },
+    { k: "phone", h: "Phone" },
+    { k: "courier", h: "Courier" },
+    { k: "result", h: "Result" },
+    { k: "detail", h: "Detail", t: "text" }
+  ],
+
+  landingPages: [
+    { k: "slug", h: "Slug" },
+    { k: "title", h: "Title" },
+    { k: "active", h: "Active", t: "bool" },
+    { k: "productId", h: "Product ID" },
+    { k: "headline", h: "Headline", t: "text" },
+    { k: "subline", h: "Subheadline", t: "text" },
+    { k: "bullets", h: "Bullets", t: "text" },
+    { k: "image", h: "Image URL", t: "text" },
+    { k: "ctaText", h: "Button Text" },
+    { k: "coupon", h: "Coupon Code" },
+    { k: "createdAt", h: "Created At" },
+    { k: "updatedAt", h: "Updated At" }
+  ],
+
   customerFlags: [
     { k: "phone", h: "Phone", t: "phone" },
     { k: "name", h: "Name" },
@@ -383,6 +466,7 @@ const SCHEMAS = {
     { k: "note", h: "Note", t: "text" },
     { k: "tags", h: "Tags" },
     { k: "hidden", h: "Hidden", t: "bool" },
+    { k: "autoFlag", h: "Auto Flag" },
     { k: "updatedAt", h: "Updated At" }
   ],
 
@@ -505,6 +589,11 @@ const SHEET_NAMES = {
   admins: "Admin Users",
   accounts: "Customer Accounts",
   customerFlags: "Customer Flags",
+  customerRisk: "Customer Risk",
+  courierLog: "Courier Log",
+  landingPages: "Landing Pages",
+  courierAreas: "Courier Areas",
+  bulkOrders: "Bulk Orders",
   coupons: "Coupons",
   banners: "Banners",
   reviews: "Reviews",
@@ -643,7 +732,13 @@ const SECRET_KEYS = [
   "CALLMEBOT_APIKEY",
   "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
   "META_WA_TOKEN", "META_WA_PHONE_ID", "META_WA_LANG",
-  "META_WA_TEMPLATE_ADMIN", "META_WA_TEMPLATE_CUSTOMER"
+  "META_WA_TEMPLATE_ADMIN", "META_WA_TEMPLATE_CUSTOMER",
+  "STEADFAST_API_KEY", "STEADFAST_SECRET_KEY", "STEADFAST_WEBHOOK_KEY",
+  "PATHAO_CLIENT_ID", "PATHAO_CLIENT_SECRET", "PATHAO_EMAIL", "PATHAO_PASSWORD",
+  "REDX_API_TOKEN",
+  "ECOURIER_API_KEY", "ECOURIER_API_SECRET", "ECOURIER_USER_ID",
+  "PAPERFLY_USERNAME", "PAPERFLY_PASSWORD", "PAPERFLY_KEY",
+  "CARRYBEE_CLIENT_ID", "CARRYBEE_CLIENT_SECRET"
 ];
 /* =========================================================
    UTILITIES
@@ -739,7 +834,7 @@ function pickKeys(source, keys) {
    PHONE NUMBERS  (kept exactly compatible with the old code)
 --------------------------------------------------------- */
 function normalizePhone(value) {
-  let phone = str(value).replace(/[\s()\-]/g, "");
+  let phone = str(value).replace(/[\u09E6-\u09EF]/g, function (d) { return String(d.charCodeAt(0) - 0x09E6); }).replace(/[\s()\-]/g, "");
   if (!phone) return "";
   if (phone.indexOf("+880") === 0) phone = "0" + phone.slice(4);
   else if (/^880\d{10}$/.test(phone)) phone = "0" + phone.slice(3);
@@ -1731,6 +1826,15 @@ const T = {
   admins: new Tbl(SHEET_NAMES.admins, SCHEMAS.admins),
   accounts: new Tbl(SHEET_NAMES.accounts, SCHEMAS.accounts),
   customerFlags: new Tbl(SHEET_NAMES.customerFlags, SCHEMAS.customerFlags),
+  customerRisk: new Tbl(SHEET_NAMES.customerRisk, SCHEMAS.customerRisk),
+  courierLog: new Tbl(SHEET_NAMES.courierLog, SCHEMAS.courierLog, {
+    isRow: function (o) { return !!(o.time || o.event); }
+  }),
+  landingPages: new Tbl(SHEET_NAMES.landingPages, SCHEMAS.landingPages),
+  courierAreas: new Tbl(SHEET_NAMES.courierAreas, SCHEMAS.courierAreas),
+  bulkOrders: new Tbl(SHEET_NAMES.bulkOrders, SCHEMAS.bulkOrders, {
+    isRow: function (o) { return !!(o.batchId || o.orderId); }
+  }),
   coupons: new Tbl(SHEET_NAMES.coupons, SCHEMAS.coupons),
   banners: new Tbl(SHEET_NAMES.banners, SCHEMAS.banners),
   reviews: new Tbl(SHEET_NAMES.reviews, SCHEMAS.reviews),
@@ -2376,6 +2480,7 @@ function saveSecrets(body) {
       setProp(key, text);
     }
     changed.push(key);
+    if (key.indexOf("PATHAO_") === 0) cacheDelete("pathao_token");
   });
   logActivity("secrets.update", changed.join(","), "");
   return { success: true, secrets: secretStatus() };
@@ -5300,6 +5405,28 @@ function orderView(row) {
     stockApplied: row.stockApplied,
     trackingCode: row.trackingCode,
     updatedAt: row.updatedAt,
+    courier: row.courier || "",
+    consignmentId: row.consignmentId || "",
+    courierStatus: row.courierStatus || "",
+    courierBookedAt: row.courierBookedAt || "",
+    riskScore: row.riskScore === "" || row.riskScore === undefined ? null : row.riskScore,
+    riskLevel: row.riskLevel || "",
+    riskNotes: row.riskNotes || "",
+    phone2: row.phone2 || "",
+    district: row.district || "",
+    courierPref: row.courierPref || "",
+    courierNote: row.courierNote || "",
+    codOverride: blankNum(row.codOverride),
+    weightKg: blankNum(row.weightKg),
+    courierFee: blankNum(row.courierFee),
+    courierRaw: row.courierRaw || "",
+    courierArea: row.courierArea && typeof row.courierArea === "object" ? row.courierArea : {},
+    courierName: courierNameOf(row.courier),
+    courierStatusText: courierStatusTextOf(row),
+    courierPaidAt: row.courierPaidAt || "",
+    courierPaidRef: row.courierPaidRef || "",
+    notifiedKey: row.notifiedKey || "",
+    needsNotify: needsNotifyOf(row),
     rowNumber: row._row
   };
 }
@@ -5370,6 +5497,9 @@ function orderDetail(body) {
     history: history,
     returns: returns,
     customer: { blocked: !!(flag && flag.blocked), note: flag ? flag.note : "", otherOrders: others },
+    risk: riskView(view),
+    courierReady: crActive().length > 0,
+    couriers: crActive().map(function (id) { return { id: id, name: courierNameOf(id) }; }),
     whatsapp: whatsappLinkFor(view),
     trackUrl: trackUrl(view),
     print: printInfo()
@@ -5383,7 +5513,9 @@ function whatsappVars(view) {
     status: view.status,
     total: fmtMoney(view.total),
     store: getSettings().storeName,
-    trackUrl: trackUrl(view)
+    trackUrl: trackUrl(view),
+    tracking: view.trackingCode || "",
+    courier: view.courierName || view.courier || ""
   };
 }
 
@@ -5449,7 +5581,11 @@ function cleanCustomerInput(c, admin) {
   if (email && !isEmail(email)) fail("That email address does not look right.");
   let whatsapp = normalizePhone(c && c.whatsapp);
   if (whatsapp && !isBdMobile(whatsapp)) fail("Please enter a valid WhatsApp number, or leave it empty.");
+  let phone2 = normalizePhone(c && c.phone2);
+  if (phone2 && !isBdMobile(phone2)) fail("Please enter a valid second phone number, or leave it empty.");
+  if (phone2 === phone) phone2 = "";
   return {
+    phone2: phone2,
     name: name,
     phone: phone,
     email: clip(email, 120),
@@ -5617,6 +5753,12 @@ function createOrder(input, opts) {
       email: customer.email,
       address: deliveryMethod === "Pickup" && !customer.address ? "Pickup" : customer.address,
       area: customer.area,
+      phone2: customer.phone2,
+      district: clip(input.district, 40) || detectDistrict(customer.address, customer.area),
+      courierPref: admin && COURIER_IDS.indexOf(str(input.courierPref)) !== -1 ? str(input.courierPref) : "",
+      courierNote: admin ? clip(input.courierNote, 255) : "",
+      codOverride: admin && input.codAmount !== undefined && input.codAmount !== "" && input.codAmount !== null ? Math.max(0, taka(input.codAmount)) : "",
+      weightKg: admin && num(input.weightKg, 0) > 0 ? Math.min(30, num(input.weightKg, 0)) : "",
       products: itemsText(items),
       quantity: itemsQuantity(items),
       total: total,
@@ -5635,7 +5777,7 @@ function createOrder(input, opts) {
       items: items,
       paymentStatus: paymentStatus,
       payRef: payRef,
-      source: admin ? (clip(input.source, 20) || "manual") : "web",
+      source: admin ? (clip(input.source, 20) || "manual") : (/^landing:[a-z0-9-]{2,60}$/.test(str(input.source)) ? str(input.source) : "web"),
       stockApplied: applyStock ? "yes" : "",
       idemKey: clientRef,
       updatedAt: nowStr()
@@ -5676,6 +5818,10 @@ function placeOrderPublic(body) {
   const result = createOrder(body, { admin: false, customerId: account ? account.id : "" });
   const order = result.order;
   if (!result.duplicate) {
+    try {
+      if (courierCfg().fraudAtOrder && fraudCouriers().length) fraudLookup(phone, { budgetMs: 6000 });
+      riskAssess(order.orderId);
+    } catch (error) { console.error("risk check failed: " + error); }
     rateHit("order:" + phone, 600);
     rateHit("order:all", 600);
     afterOrderPlaced(order, result.lowAlerts);
@@ -5705,6 +5851,12 @@ function orderCreateManual(body) {
     admin: true,
     skipStock: boolOf(body.skipStock, false)
   });
+  if (!result.duplicate) {
+    try {
+      if (courierCfg().fraudAtOrder && fraudCouriers().length) fraudLookup(normalizePhone(result.order.phone), { budgetMs: 8000 });
+      riskAssess(result.order.orderId);
+    } catch (error) { console.error("risk check failed: " + error); }
+  }
   if (!result.duplicate && boolOf(body.notify, false)) {
     afterOrderPlaced(result.order, result.lowAlerts);
   } else if (!result.duplicate) {
@@ -5796,11 +5948,17 @@ function orderUpdateStatus(body) {
   if (boolOf(body.notify, true)) {
     notified = notifyStatusChange(view, outcome.from);
   }
+  let finalView = view;
+  if (notified.email || notified.whatsapp) {
+    const again = findOrderRow(view.orderId);
+    if (again) { T.orders.update(again._row, { notifiedKey: notifyKeyOf(again) }); finalView = orderView(findOrderRow(view.orderId)); }
+  }
+  try { courierAfterStatus(finalView); } catch (error) { console.error(error); }
   return {
     success: true,
-    order: view,
+    order: finalView,
     notified: notified,
-    whatsapp: whatsappLinkFor(view)
+    whatsapp: whatsappLinkFor(finalView)
   };
 }
 
@@ -5841,6 +5999,24 @@ function orderUpdateFields(body) {
     if (patchIn.address !== undefined) { patch.address = clip(patchIn.address, 400); changes.push("address"); }
     if (patchIn.area !== undefined) { patch.area = clip(patchIn.area, 100); changes.push("area"); }
     if (patchIn.note !== undefined) { patch.note = clip(patchIn.note, 600); changes.push("note"); }
+    if (patchIn.phone2 !== undefined) {
+      const p2 = normalizePhone(patchIn.phone2);
+      if (p2 && !isBdMobile(p2)) fail("Second phone number does not look right.");
+      patch.phone2 = p2; changes.push("second phone");
+    }
+    if (patchIn.district !== undefined) { patch.district = clip(patchIn.district, 40); changes.push("district"); }
+    if (patchIn.courierPref !== undefined) {
+      if (patchIn.courierPref && patchIn.courierPref !== "auto" && COURIER_IDS.indexOf(str(patchIn.courierPref)) === -1) fail("Unknown courier.");
+      patch.courierPref = patchIn.courierPref === "auto" ? "" : str(patchIn.courierPref); changes.push("courier choice");
+    }
+    if (patchIn.courierNote !== undefined) { patch.courierNote = clip(patchIn.courierNote, 255); changes.push("courier instruction"); }
+    if (patchIn.codOverride !== undefined) {
+      patch.codOverride = patchIn.codOverride === "" || patchIn.codOverride === null ? "" : Math.max(0, taka(patchIn.codOverride)); changes.push("COD amount");
+    }
+    if (patchIn.weightKg !== undefined) {
+      patch.weightKg = patchIn.weightKg === "" || patchIn.weightKg === null ? "" : Math.min(30, Math.max(0.1, num(patchIn.weightKg, 0.5))); changes.push("weight");
+    }
+    if (patchIn.courierArea !== undefined && typeof patchIn.courierArea === "object") { patch.courierArea = patchIn.courierArea; changes.push("courier area"); }
     if (patchIn.adminNote !== undefined) { patch.adminNote = clip(patchIn.adminNote, 1000); changes.push("admin note"); }
     if (patchIn.trackingCode !== undefined) { patch.trackingCode = clip(patchIn.trackingCode, 60); changes.push("tracking code"); }
     if (patchIn.paymentStatus !== undefined) {
@@ -5979,7 +6155,7 @@ function customerSafeOrder(view) {
     placedAt: view.timestamp,
     status: view.status,
     firstName: (view.name || "").split(" ")[0],
-    items: view.items.map(function (i) { return { name: i.name, variant: i.variant, qty: i.qty, price: i.price }; }),
+    items: view.items.map(function (i) { return { id: i.id, variantId: i.variantId, name: i.name, variant: i.variant, qty: i.qty, price: i.price }; }),
     products: view.items.length ? "" : view.products,
     subtotal: view.subtotal,
     discount: view.discount,
@@ -5991,6 +6167,7 @@ function customerSafeOrder(view) {
     area: view.area,
     coupon: view.coupon,
     trackingCode: view.trackingCode,
+    courier: view.courier ? { name: view.courierName, status: view.courierStatus, text: view.courierStatusText } : null,
     cancelReason: view.status === "Cancelled" ? view.cancelReason : "",
     timeline: timeline,
     token: trackToken(view.orderId, view.phone)
@@ -6009,7 +6186,9 @@ function trackOrderPublic(body) {
   if (!row || boolOf(row.trashed, false) || !(tokenOk || phoneOk)) {
     fail("We could not find an order with those details.", "not_found");
   }
-  return { success: true, order: customerSafeOrder(orderView(row)) };
+  const safe = customerSafeOrder(orderView(row));
+  try { const live = courierLive(row); if (live) safe.courier = { name: live.name, status: live.status, text: live.text }; } catch (error) { console.error(error); }
+  return { success: true, order: safe };
 }
 
 /* ---------------------------------------------------------
@@ -6051,6 +6230,7 @@ function customerFlagSave(body) {
     if (body.note !== undefined) record.note = clip(body.note, 1000);
     if (body.tags !== undefined) record.tags = clip(body.tags, 120);
     if (body.hidden !== undefined) record.hidden = boolOf(body.hidden, false);
+    if (body.autoFlag !== undefined) record.autoFlag = clip(body.autoFlag, 80);
     if (existing) T.customerFlags.update(existing._row, record);
     else T.customerFlags.append(record);
     logActivity("customer.flag", phone, pickKeys(body, ["blocked", "hidden", "note"]));
@@ -7953,6 +8133,7 @@ function dashboardData() {
     counts: counts,
     pendingPayments: pendingPayments,
     openReturns: T.returns.filter(function (r) { return r.status === "requested" || r.status === "approved"; }).length,
+    parcelsAttention: attentionCount(),
     newMessages: T.messages.filter(function (m) { return m.status === "new"; }).length,
     pendingReviews: T.reviews.filter(function (r) { return r.status === "pending"; }).length,
     stockAlertsWaiting: T.stockAlerts.filter(function (a) { return a.status === "waiting"; }).length,
@@ -8001,6 +8182,8 @@ function resetRequestState() {
   _settingsMemo = null;
   _propsMemo = null;
   _lockDepth = 0;
+  _courierCfg = null;
+  _notifyCfg = null;
   Object.keys(T).forEach(function (k) { T[k]._rows = null; });
 }
 
@@ -8050,6 +8233,7 @@ function doGet(e) {
     if (action === "product") return jsonResponse(productMetaPublic(p.id));
     if (action === "sitemap") return jsonResponse(sitemapPublic());
     if (action === "reviews") return jsonResponse(reviewsPublicFor(p.productId));
+    if (action === "landing") return jsonResponse(landingPublic(p.slug));
     return jsonResponse({ success: false, error: "Unknown action." });
   } catch (error) {
     return jsonResponse(errorPayload(error));
@@ -8074,7 +8258,12 @@ function parseBody(e) {
   if (raw) {
     try {
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object") return parsed;
+      if (parsed && typeof parsed === "object") {
+        /* webhooks cannot add an "action" to their JSON: it rides on the URL (?action=courierWebhook&key=...) */
+        const q = (e && e.parameter) || {};
+        if (!parsed.action && q.action) { parsed.action = q.action; parsed.whKey = q.key || ""; }
+        return parsed;
+      }
     } catch (error) { /* fall through */ }
   }
   return Object.assign({}, (e && e.parameter) || {});
@@ -8097,7 +8286,9 @@ const PUBLIC_ROUTES = {
   customerReset: customerReset,
   submitReview: reviewSubmitPublic,
   cartSave: cartSavePublic,
-  stockNotify: stockNotifyPublic
+  stockNotify: stockNotifyPublic,
+  courierWebhook: courierWebhook,
+  trackFind: trackFindPublic
 };
 
 function settingsAdminGet() {
@@ -8218,7 +8409,29 @@ const ADMIN_ROUTES = {
   investmentSave: investmentSave,
   investmentDelete: investmentDelete,
   priceCalc: priceCalc,
-  changePassword: adminChangePassword
+  changePassword: adminChangePassword,
+
+  riskCheck: riskCheckAdmin,
+  courierConfig: courierConfigGet,
+  courierConfigSave: courierConfigSave,
+  courierPlan: courierPlan,
+  courierBulkBook: courierBulkBook,
+  courierAreas: courierAreasAdmin,
+  courierDesk: courierDesk,
+  courierDigest: function () { requirePerm("orders.courier"); return Object.assign({ success: true }, courierDigestRun(true)); },
+  courierReport: courierReport,
+  courierCod: courierCod,
+  courierMarkPaid: courierMarkPaid,
+  orderMarkNotified: orderMarkNotified,
+  bulkCheck: bulkCheck,
+  bulkCreate: bulkCreate,
+  courierBook: courierBook,
+  courierSync: courierSyncAdmin,
+  courierHealth: courierHealthAdmin,
+  courierTriggerInstall: function () { requirePerm("backups.run"); return installCourierTrigger(); },
+  landingPages: landingAdminList,
+  landingSave: landingSave,
+  landingDelete: landingDelete
 };
 
 /* actions that change orders, products or stock: the business tabs must be re-synced */
@@ -8255,13 +8468,14 @@ function doPost(e) {
    SETUP  -  run once from the editor  (Run > setupPearlSkino)
 ========================================================= */
 function triggerStatus() {
-  const out = { formSubmit: false, daily: false, edit: false, tick: false };
+  const out = { formSubmit: false, daily: false, edit: false, tick: false, courier: false };
   try {
     ScriptApp.getProjectTriggers().forEach(function (t) {
       if (t.getHandlerFunction() === "onFormSubmitTrigger") out.formSubmit = true;
       if (t.getHandlerFunction() === "dailyBackup") out.daily = true;
       if (t.getHandlerFunction() === "onSheetEditTrigger") out.edit = true;
       if (t.getHandlerFunction() === "bizTick") out.tick = true;
+      if (t.getHandlerFunction() === "courierTick") out.courier = true;
     });
   } catch (error) { /* needs scriptapp scope */ }
   return out;
@@ -8334,10 +8548,2013 @@ function setupPearlSkino() {
       report.push("Business sync NOT run: " + error.message);
     }
 
+    report.push("Courier: Steadfast booking/sync is ready; the hourly status check is installed from Settings > Notifications & keys after you save the Steadfast keys");
     secretKey();
     bumpVersion("settings", "catalog", "banners", "content", "reviews", "admins");
     const text = "PearlSkino API v" + API_VERSION + " setup complete:\n- " + report.join("\n- ");
     console.log(text);
     return text;
   });
+}
+
+
+/* =========================================================
+   COURIERS v2  -  Steadfast, Pathao, RedX, eCourier (+ Paperfly / Carrybee slots).
+
+   * Every courier is one small adapter below; the rest of the shop only talks to the
+     normalised functions (courierBookOne, courierStatusOf, fraudLookup...).
+   * Keys live in Script Properties (saved from Admin > Settings > Couriers), never in the website.
+   * A courier failing never blocks an order: booking is something the owner presses.
+   * Unverified guesses are marked  UNVERIFIED  - they need one real test order.
+========================================================= */
+const COURIER_IDS = ["steadfast", "pathao", "redx", "ecourier", "paperfly", "carrybee"];
+const COURIER_FINAL = ["delivered", "partial_delivered", "returned", "cancelled"];
+const COURIER_PER_RUN = 40;
+const COURIER_LOG_KEEP = 200;
+const BULK_LOG_KEEP = 3000;
+const RISK_CACHE_DAYS = 14;
+
+/* the normalised statuses every courier is mapped onto */
+const COURIER_TEXT = {
+  booked: "Booked - waiting for pickup", picked: "Picked up", transit: "In transit", out: "Out for delivery",
+  hold: "On hold", delivered: "Delivered", partial_delivered: "Partly delivered", returning: "Returning to you",
+  returned: "Returned to you", cancelled: "Cancelled by courier", exceptional: "Problem - lost or damaged"
+};
+
+const COURIER_DEF = {
+  steadfast: {
+    name: "Steadfast", supported: true, fraud: true, webhook: true,
+    live: "https://portal.packzy.com/api/v1", sandbox: "",
+    secrets: [
+      ["STEADFAST_API_KEY", "API key", "Steadfast merchant panel > API settings"],
+      ["STEADFAST_SECRET_KEY", "Secret key", "Same page as the API key"],
+      ["STEADFAST_WEBHOOK_KEY", "Webhook key (optional)", "Any long random text, only for live pushes"]
+    ],
+    fields: []
+  },
+  pathao: {
+    name: "Pathao", supported: true, fraud: true,
+    live: "https://api-hermes.pathao.com", sandbox: "https://courier-api-sandbox.pathao.com",
+    secrets: [
+      ["PATHAO_CLIENT_ID", "Client ID", "Merchant panel > Developer API"],
+      ["PATHAO_CLIENT_SECRET", "Client secret", "Same page"],
+      ["PATHAO_EMAIL", "Merchant email", "The email you log in to Pathao with"],
+      ["PATHAO_PASSWORD", "Merchant password", "Stored privately in Google Script Properties only"]
+    ],
+    fields: [
+      { k: "storeId", label: "Store ID", help: "Pathao panel > Stores > copy the Store Id", type: "text", required: true },
+      { k: "deliveryType", label: "Delivery type", help: "48 = normal, 12 = on-demand", type: "select", options: ["48", "12"], def: "48" }
+    ]
+  },
+  redx: {
+    name: "RedX", supported: true, fraud: false,
+    live: "https://openapi.redx.com.bd/v1.0.0-beta", sandbox: "https://sandbox.redx.com.bd/v1.0.0-alpha",
+    secrets: [["REDX_API_TOKEN", "API access token", "RedX developer API page"]],
+    fields: [{ k: "pickupStoreId", label: "Pickup store ID", help: "RedX panel > Pickup stores", type: "text", required: true }]
+  },
+  ecourier: {
+    name: "eCourier", supported: true, fraud: true,
+    live: "https://backoffice.ecourier.com.bd/api", sandbox: "https://staging.ecourier.com.bd/api",
+    secrets: [
+      ["ECOURIER_API_KEY", "API key", ""],
+      ["ECOURIER_API_SECRET", "API secret", ""],
+      ["ECOURIER_USER_ID", "User ID", "Your eCourier login ID"]
+    ],
+    fields: [{ k: "packageCode", label: "Package code", help: "From eCourier's package list (ask them, or use the test button)", type: "text", required: true }]
+  },
+  paperfly: {
+    name: "Paperfly", supported: false, fraud: false, live: "", sandbox: "",
+    secrets: [
+      ["PAPERFLY_USERNAME", "Username", ""], ["PAPERFLY_PASSWORD", "Password", ""], ["PAPERFLY_KEY", "API key", ""]
+    ],
+    fields: [], note: "Paperfly does not publish its API. Send their API document (from your merchant panel) and this card will be switched on."
+  },
+  carrybee: {
+    name: "Carrybee", supported: false, fraud: false, live: "", sandbox: "",
+    secrets: [["CARRYBEE_CLIENT_ID", "Client ID", ""], ["CARRYBEE_CLIENT_SECRET", "Client secret", ""]],
+    fields: [], note: "Carrybee's API document is needed before this can be switched on."
+  }
+};
+
+function blankNum(v) {
+  if (v === "" || v === undefined || v === null) return null;
+  const n = Number(v);
+  return isNaN(n) ? null : n;
+}
+
+/* ids from the courier lists are saved as text in the sheet; the couriers want numbers */
+function idVal(x) {
+  return /^\d+$/.test(String(x)) ? Number(x) : x;
+}
+
+function courierNameOf(id) {
+  const k = str(id).toLowerCase();
+  return COURIER_DEF[k] ? COURIER_DEF[k].name : str(id);
+}
+
+function courierStatusTextOf(row) {
+  const s = row.courierStatus;
+  if (!s) return "";
+  return COURIER_TEXT[s] || str(s);
+}
+
+/* ---------- configuration (non-secret, kept in one Script Property) ---------- */
+let _courierCfg = null;
+
+function courierCfg() {
+  if (_courierCfg) return _courierCfg;
+  let saved = {};
+  try { saved = JSON.parse(getProp("COURIER_CFG", "{}")) || {}; } catch (error) { saved = {}; }
+  const cfg = {
+    rule: ["auto"].concat(COURIER_IDS).indexOf(saved.rule) !== -1 ? saved.rule : "auto",
+    priority: Array.isArray(saved.priority) && saved.priority.length ? saved.priority.filter(function (c) { return COURIER_IDS.indexOf(c) !== -1; }) : ["pathao", "steadfast", "redx", "ecourier"],
+    fraudAtOrder: saved.fraudAtOrder !== false,
+    fraudCouriers: Array.isArray(saved.fraudCouriers) ? saved.fraudCouriers : [],
+    notifyEvents: Array.isArray(saved.notifyEvents) ? saved.notifyEvents : ["picked", "out", "hold", "returning"],
+    digest: saved.digest !== false,
+    digestDays: Math.max(1, Math.min(14, num(saved.digestDays, 3))),
+    returnFlagAt: Math.max(1, Math.min(10, num(saved.returnFlagAt, 2))),
+    couriers: {}
+  };
+  COURIER_IDS.forEach(function (id) {
+    const c = (saved.couriers && saved.couriers[id]) || {};
+    cfg.couriers[id] = {
+      enabled: c.enabled !== false,
+      sandbox: !!c.sandbox,
+      baseUrl: str(c.baseUrl),
+      storeId: str(c.storeId),
+      deliveryType: str(c.deliveryType) || "48",
+      pickupStoreId: str(c.pickupStoreId),
+      packageCode: str(c.packageCode)
+    };
+  });
+  _courierCfg = cfg;
+  return cfg;
+}
+
+function crBase(id) {
+  const c = courierCfg().couriers[id];
+  const def = COURIER_DEF[id];
+  return (c.baseUrl || (c.sandbox && def.sandbox ? def.sandbox : def.live)).replace(/\/+$/, "");
+}
+
+function crSecretsSet(id) {
+  return COURIER_DEF[id].secrets.every(function (s) { return s[2] !== undefined && (s[0] === "STEADFAST_WEBHOOK_KEY" || !!getSecret(s[0])); });
+}
+
+function crReady(id) {
+  const d = COURIER_DEF[id];
+  if (!d || !d.supported) return false;
+  const c = courierCfg().couriers[id];
+  if (!crSecretsSet(id)) return false;
+  if (id === "pathao" && !c.storeId) return false;
+  if (id === "redx" && !c.pickupStoreId) return false;
+  if (id === "ecourier" && !c.packageCode) return false;
+  return true;
+}
+
+/* couriers that are ready AND switched on */
+function crActive() {
+  return COURIER_IDS.filter(function (id) { return crReady(id) && courierCfg().couriers[id].enabled; });
+}
+
+function steadfastReady() { return crReady("steadfast"); }
+
+function courierConfigGet() {
+  requirePerm("orders.courier");
+  const cfg = courierCfg();
+  const health = courierHealthAll();
+  return {
+    success: true,
+    cfg: { rule: cfg.rule, priority: cfg.priority, fraudAtOrder: cfg.fraudAtOrder, fraudCouriers: cfg.fraudCouriers, notifyEvents: cfg.notifyEvents, digest: cfg.digest, digestDays: cfg.digestDays, returnFlagAt: cfg.returnFlagAt },
+    couriers: COURIER_IDS.map(function (id) {
+      const d = COURIER_DEF[id];
+      const c = cfg.couriers[id];
+      return {
+        id: id, name: d.name, supported: d.supported, note: d.note || "", fraud: !!d.fraud, webhook: !!d.webhook,
+        ready: crReady(id), enabled: c.enabled, sandbox: c.sandbox, baseUrl: c.baseUrl, defaultUrl: d.live, sandboxUrl: d.sandbox,
+        secrets: d.secrets.map(function (s) { return { key: s[0], label: s[1], help: s[2], set: !!getSecret(s[0]) }; }),
+        fields: d.fields.map(function (f) { return Object.assign({}, f, { value: c[f.k] === "" || c[f.k] === undefined ? (f.def || "") : c[f.k] }); }),
+        health: health[id] || {}
+      };
+    }),
+    trigger: courierTriggerStatus(),
+    statusText: COURIER_TEXT
+  };
+}
+
+function courierConfigSave(body) {
+  requirePerm("settings.secrets");
+  const cur = courierCfg();
+  const inCfg = body.cfg || {};
+  const next = JSON.parse(JSON.stringify(cur));
+  if (inCfg.rule !== undefined && ["auto"].concat(COURIER_IDS).indexOf(inCfg.rule) !== -1) next.rule = inCfg.rule;
+  if (Array.isArray(inCfg.priority)) next.priority = inCfg.priority.filter(function (c) { return COURIER_IDS.indexOf(c) !== -1; });
+  if (inCfg.fraudAtOrder !== undefined) next.fraudAtOrder = !!inCfg.fraudAtOrder;
+  if (Array.isArray(inCfg.fraudCouriers)) next.fraudCouriers = inCfg.fraudCouriers.filter(function (c) { return COURIER_IDS.indexOf(c) !== -1; });
+  if (Array.isArray(inCfg.notifyEvents)) next.notifyEvents = inCfg.notifyEvents.filter(function (e) { return COURIER_TEXT[e]; });
+  if (inCfg.digest !== undefined) next.digest = !!inCfg.digest;
+  if (inCfg.digestDays !== undefined) next.digestDays = Math.max(1, Math.min(14, num(inCfg.digestDays, 3)));
+  if (inCfg.returnFlagAt !== undefined) next.returnFlagAt = Math.max(1, Math.min(10, num(inCfg.returnFlagAt, 2)));
+  const inC = body.couriers || {};
+  COURIER_IDS.forEach(function (id) {
+    const c = inC[id];
+    if (!c) return;
+    const t = next.couriers[id];
+    if (c.enabled !== undefined) t.enabled = !!c.enabled;
+    if (c.sandbox !== undefined) t.sandbox = !!c.sandbox;
+    if (c.baseUrl !== undefined) {
+      const u = str(c.baseUrl);
+      if (u && !/^https:\/\/[a-z0-9.\-]+(:\d+)?(\/[^\s]*)?$/i.test(u)) fail("The " + COURIER_DEF[id].name + " address must start with https://");
+      t.baseUrl = u;
+    }
+    ["storeId", "deliveryType", "pickupStoreId", "packageCode"].forEach(function (k) {
+      if (c[k] !== undefined) t[k] = clip(c[k], 60);
+    });
+  });
+  setProp("COURIER_CFG", JSON.stringify(next));
+  _courierCfg = null;
+  /* a changed address makes any saved login token useless */
+  if (inC.pathao && (inC.pathao.baseUrl !== undefined || inC.pathao.sandbox !== undefined)) cacheDelete("pathao_token");
+  logActivity("courier.config", "", "");
+  return courierConfigGet();
+}
+
+/* ---------- health (small, per courier, in Script Properties: nothing grows) ---------- */
+function courierHealthAll() {
+  try { return JSON.parse(getProp("COURIER_HEALTH", "{}")) || {}; } catch (error) { return {}; }
+}
+
+function courierHealthSet(id, patch) {
+  const all = courierHealthAll();
+  all[id] = Object.assign(all[id] || {}, patch);
+  setProp("COURIER_HEALTH", JSON.stringify(all));
+  return all[id];
+}
+
+function courierLogAdd(courier, orderId, event, detail) {
+  try {
+    T.courierLog.append({ time: nowStr(), courier: courierNameOf(courier), orderId: orderId || "", event: event, detail: clip(detail, 400) });
+    if (T.courierLog.open().getLastRow() > COURIER_LOG_KEEP + 60) T.courierLog.trimTo(COURIER_LOG_KEEP);
+  } catch (error) { /* logging must never break an order */ }
+}
+
+function courierHealthNote(id, res, what) {
+  if (res.notConfigured) return;
+  if (res.ok) { courierHealthSet(id, { lastOk: nowStr(), fails: 0 }); return; }
+  const outage = res.network || res.code === 401 || res.code === 403 || res.code === 429 || res.code >= 500;
+  if (!outage) return;
+  const h = courierHealthSet(id, { lastError: clip(what + ": " + res.error, 200), lastErrorAt: nowStr(), fails: ((courierHealthAll()[id] || {}).fails || 0) + 1 });
+  if (h.fails >= 3 && h.alertDay !== todayStr()) {
+    courierHealthSet(id, { alertDay: todayStr() });
+    try {
+      sendEmail({
+        to: getSettings().notifyEmailTo, event: "courier-alert", ref: id,
+        subject: "Courier problem: " + courierNameOf(id) + " has failed " + h.fails + " times in a row",
+        text: "Last error: " + h.lastError + "\nTime: " + h.lastErrorAt + "\n\nOrders are not affected. Check Admin > Settings > Couriers (test button). If the courier changed its API, send me their new document."
+      });
+    } catch (error) { /* best effort */ }
+  }
+}
+
+/* ---------- one HTTP wrapper for every courier ---------- */
+function flattenErrors(e) {
+  if (!e) return "";
+  if (typeof e === "string") return e;
+  if (Array.isArray(e)) return e.map(flattenErrors).filter(Boolean).join("; ");
+  return Object.keys(e).map(function (k) { return flattenErrors(e[k]); }).filter(Boolean).join("; ");
+}
+
+function crParse(res) {
+  const code = res.getResponseCode();
+  const text = res.getContentText();
+  let data = null;
+  try { data = JSON.parse(text); } catch (error) { /* not JSON */ }
+  let apiStatus = code;
+  if (data && typeof data === "object") {
+    if (typeof data.status === "number") apiStatus = data.status;
+    else if (typeof data.code === "number") apiStatus = data.code;
+  }
+  const ok = code >= 200 && code < 300 && data !== null && apiStatus < 400;
+  let error = "";
+  if (!ok) {
+    error = (data && (flattenErrors(data.errors) || str(data.message) || str(data.error) || str(data.msg))) || ("The courier answered " + code);
+  }
+  return { ok: ok, code: code, apiStatus: apiStatus, data: data, error: error, raw: clip(text, 300) };
+}
+
+function crHttp(method, url, headers, payload) {
+  const opts = { method: method.toLowerCase(), muteHttpExceptions: true, followRedirects: false, headers: headers || {} };
+  if (payload !== undefined && payload !== null) { opts.contentType = "application/json"; opts.payload = JSON.stringify(payload); }
+  let res;
+  try {
+    res = UrlFetchApp.fetch(url, opts);
+  } catch (error) {
+    return { ok: false, code: 0, network: true, error: "Could not reach the courier: " + (error && error.message ? error.message : error) };
+  }
+  return crParse(res);
+}
+
+/* ---------- districts: the address says "Dhanmondi, Dhaka" -> Dhaka ---------- */
+const BD_DISTRICTS = [
+  ["Dhaka", "ঢাকা"], ["Gazipur", "গাজীপুর"], ["Narayanganj", "নারায়ণগঞ্জ"], ["Narsingdi", "নরসিংদী"], ["Manikganj", "মানিকগঞ্জ"],
+  ["Munshiganj", "মুন্সিগঞ্জ"], ["Tangail", "টাঙ্গাইল"], ["Kishoreganj", "কিশোরগঞ্জ"], ["Faridpur", "ফরিদপুর"], ["Gopalganj", "গোপালগঞ্জ"],
+  ["Madaripur", "মাদারীপুর"], ["Rajbari", "রাজবাড়ী"], ["Shariatpur", "শরীয়তপুর"], ["Chattogram", "চট্টগ্রাম", "chittagong", "ctg"],
+  ["Cox's Bazar", "কক্সবাজার", "coxs bazar", "cox bazar", "coxsbazar"], ["Cumilla", "কুমিল্লা", "comilla"], ["Brahmanbaria", "ব্রাহ্মণবাড়িয়া", "brahmanbaria", "b baria"],
+  ["Chandpur", "চাঁদপুর"], ["Lakshmipur", "লক্ষ্মীপুর", "laxmipur"], ["Noakhali", "নোয়াখালী"], ["Feni", "ফেনী"], ["Khagrachhari", "খাগড়াছড়ি", "khagrachari"],
+  ["Rangamati", "রাঙ্গামাটি"], ["Bandarban", "বান্দরবান"], ["Sylhet", "সিলেট"], ["Moulvibazar", "মৌলভীবাজার", "maulvibazar"], ["Habiganj", "হবিগঞ্জ"],
+  ["Sunamganj", "সুনামগঞ্জ"], ["Rajshahi", "রাজশাহী"], ["Bogura", "বগুড়া", "bogra"], ["Joypurhat", "জয়পুরহাট"], ["Naogaon", "নওগাঁ"],
+  ["Natore", "নাটোর"], ["Chapainawabganj", "চাঁপাইনবাবগঞ্জ", "nawabganj"], ["Pabna", "পাবনা"], ["Sirajganj", "সিরাজগঞ্জ"], ["Khulna", "খুলনা"],
+  ["Bagerhat", "বাগেরহাট"], ["Chuadanga", "চুয়াডাঙ্গা"], ["Jashore", "যশোর", "jessore"], ["Jhenaidah", "ঝিনাইদহ", "jhenidah"], ["Kushtia", "কুষ্টিয়া"],
+  ["Magura", "মাগুরা"], ["Meherpur", "মেহেরপুর"], ["Narail", "নড়াইল"], ["Satkhira", "সাতক্ষীরা"], ["Barishal", "বরিশাল", "barisal"],
+  ["Barguna", "বরগুনা"], ["Bhola", "ভোলা"], ["Jhalokati", "ঝালকাঠি", "jhalakathi"], ["Patuakhali", "পটুয়াখালী"], ["Pirojpur", "পিরোজপুর"],
+  ["Rangpur", "রংপুর"], ["Dinajpur", "দিনাজপুর"], ["Gaibandha", "গাইবান্ধা"], ["Kurigram", "কুড়িগ্রাম"], ["Lalmonirhat", "লালমনিরহাট"],
+  ["Nilphamari", "নীলফামারী"], ["Panchagarh", "পঞ্চগড়"], ["Thakurgaon", "ঠাকুরগাঁও"], ["Mymensingh", "ময়মনসিংহ"], ["Jamalpur", "জামালপুর"],
+  ["Netrokona", "নেত্রকোণা"], ["Sherpur", "শেরপুর"]
+];
+
+/* well-known areas -> district, for addresses that skip the district name */
+const AREA_HINTS = {
+  Dhaka: "dhanmondi mirpur uttara gulshan banani mohammadpur motijheel badda rampura khilgaon bashundhara mohakhali tejgaon farmgate shyamoli kafrul pallabi jatrabari demra savar keraniganj lalbagh sutrapur wari gendaria shahbag paltan malibagh mugda sabujbagh hazaribagh kamrangirchar shantinagar kakrail azimpur new market nilkhet kalabagan elephant road agargaon kallyanpur adabor shekhertek bosila jigatola kuril vatara nikunja baridhara uttarkhan dakshinkhan turag mohammadpur lalmatia tikatuli shamibagh dholaipar mugdapara basabo",
+  Gazipur: "tongi joydebpur gazipur sadar kaliakair konabari kashimpur board bazar",
+  Narayanganj: "siddhirganj fatullah sonargaon bandar rupganj narayanganj chashara",
+  Chattogram: "agrabad pahartali halishahar panchlaish khulshi nasirabad kotwali chawkbazar bakalia patenga bayezid muradpur sitakunda hathazari raozan anwara lohagara patiya oxygen gec chandgaon bandartila double mooring cdA",
+  Sylhet: "zindabazar ambarkhana subidbazar tilagor shahjalal upashahar bandarbazar",
+  Khulna: "sonadanga khalishpur daulatpur boyra khulna sadar",
+  Rajshahi: "boalia motihar rajpara shah makhdum",
+  Barishal: "kawnia nathullabad rupatali",
+  Rangpur: "dhap jahaj company mor",
+  Mymensingh: "ganginarpar charpara kewatkhali"
+};
+
+function normText(t) {
+  return " " + String(t || "").toLowerCase().replace(/[.,;:()\-_\/\\#'"]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+}
+
+function detectDistrict(address, area) {
+  const text = normText(str(address) + " " + str(area));
+  let best = "";
+  let bestPos = -1;
+  BD_DISTRICTS.forEach(function (d) {
+    for (let i = 0; i < d.length; i++) {
+      const name = normText(d[i]);
+      const pos = text.lastIndexOf(name);
+      if (pos !== -1 && pos >= bestPos) { best = d[0]; bestPos = pos + name.length; }
+    }
+  });
+  if (best) return best;
+  Object.keys(AREA_HINTS).forEach(function (district) {
+    AREA_HINTS[district].split(" ").forEach(function (a) {
+      if (a && text.indexOf(" " + a + " ") !== -1 && !best) best = district;
+    });
+  });
+  return best;
+}
+
+/* two spellings of the same district ("Chattogram" / "Chittagong") */
+function sameDistrict(a, b) {
+  const x = normText(a);
+  const y = normText(b);
+  if (x === y) return true;
+  for (let i = 0; i < BD_DISTRICTS.length; i++) {
+    const names = BD_DISTRICTS[i].map(normText);
+    if (names.indexOf(x) !== -1 && names.indexOf(y) !== -1) return true;
+  }
+  return false;
+}
+
+/* longest candidate name found inside the address (candidates: [{id,name,...}]) */
+function matchByName(text, list) {
+  const hay = normText(text);
+  let best = null;
+  let bestLen = 0;
+  list.forEach(function (c) {
+    const n = normText(c.name).trim();
+    if (n.length < 3) return;
+    if (hay.indexOf(" " + n + " ") !== -1 && n.length > bestLen) { best = c; bestLen = n.length; }
+  });
+  return best;
+}
+
+/* ---------- area lists, fetched once per courier+parent and kept in the "Courier Areas" tab ---------- */
+function areasCached(courier, kind, parentId) {
+  return T.courierAreas.filter(function (r) { return r.courier === courier && r.kind === kind && String(r.parentId) === String(parentId); });
+}
+
+function areasStore(courier, kind, parentId, parentName, list) {
+  if (!list.length) return [];
+  const rows = list.map(function (x) { return { courier: courier, kind: kind, id: String(x.id), name: String(x.name), parentId: String(parentId), parentName: String(parentName || "") }; });
+  T.courierAreas.appendMany(rows);
+  return rows;
+}
+
+/* =========================================================
+   STATUS NORMALISING  (courier's own words -> our 11 keys)
+========================================================= */
+function normStatus(courier, raw) {
+  const s = String(raw || "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+  if (!s) return "";
+  const has = function () { for (let i = 0; i < arguments.length; i++) if (s.indexOf(arguments[i]) !== -1) return true; return false; };
+  if (has("partial")) return "partial_delivered";
+  if (has("exceptional", "lost", "damage")) return "exceptional";
+  if (has("returning", "return in", "agent returning", "return to") || s === "return" || s === "paid return") return "returning";
+  if (has("returned", "return received")) return "returned";
+  if (has("cancel")) return courier === "steadfast" ? "cancelled" : "cancelled";
+  if (has("delivery failed", "pickup failed", "failed", "hold", "undelivered", "unable")) return "hold";
+  if (has("delivered") && !has("not delivered", "approval")) return "delivered";
+  if (has("delivered approval")) return "delivered";
+  if (has("out for delivery", "assigned for delivery", "on the way to delivery", "delivery in progress", "delivery man", "out delivery")) return "out";
+  if (has("picked", "pickup done")) return "picked";
+  if (has("transit", "sorting", "hub", "branch", "dispatch", "ready for delivery", "received at", "exchange")) return "transit";
+  if (has("pending", "in review", "initiated", "requested", "assigned for pickup", "pickup pending", "pickup in progress", "created", "booked", "unknown")) return "booked";
+  return "";
+}
+
+/* ---------- small helpers every adapter shares ---------- */
+function crAddress(view) {
+  const a = squash(view.address);
+  const area = squash(view.area);
+  return clip(area && a.toLowerCase().indexOf(area.toLowerCase()) === -1 ? a + ", " + area : a, 250);
+}
+
+function crCod(view, override) {
+  if (override !== undefined && override !== null && override !== "") return Math.max(0, Math.round(num(override, 0)));
+  if (view.codOverride !== null && view.codOverride !== undefined && view.codOverride !== "") return Math.max(0, Math.round(num(view.codOverride, 0)));
+  return view.paymentStatus === "Paid" ? 0 : Math.round(view.total);
+}
+
+function crInstruction(view, extra) {
+  const parts = [];
+  if (str(extra)) parts.push(str(extra));
+  else if (view.courierNote) parts.push(view.courierNote);
+  if (view.note) parts.push("Customer: " + view.note);
+  return clip(parts.join(" | "), 200);
+}
+
+function crPick(obj, keys) {
+  for (let i = 0; i < keys.length; i++) {
+    const v = obj && obj[keys[i]];
+    if (v !== undefined && v !== null && v !== "") return v;
+  }
+  return "";
+}
+
+/* =========================================================
+   STEADFAST
+   Base address is editable in Settings (some docs show portal.packzy.com, some api.steadfast.io).
+========================================================= */
+function sfCall(method, path, payload) {
+  const key = getSecret("STEADFAST_API_KEY");
+  const secret = getSecret("STEADFAST_SECRET_KEY");
+  if (!key || !secret) return { ok: false, code: 0, error: "Steadfast keys are not saved yet.", notConfigured: true };
+  const res = crHttp(method, crBase("steadfast") + path, { "Api-Key": key, "Secret-Key": secret, "Accept": "application/json" }, payload);
+  res.error = res.error && !res.network ? res.error.replace(/^The courier/, "Steadfast") : res.error;
+  return res;
+}
+
+const CR_STEADFAST = {
+  balance: function () {
+    const res = sfCall("GET", "/get_balance");
+    const d = res.data || {};
+    return { ok: res.ok, error: res.error, balance: res.ok ? (d.current_balance !== undefined ? d.current_balance : d.balance) : null, res: res };
+  },
+  covers: function () { return true; },
+  book: function (view, ctx) {
+    const payload = {
+      invoice: view.orderId,
+      recipient_name: clip(view.name, 100),
+      recipient_phone: view.phone,
+      recipient_address: crAddress(view),
+      cod_amount: ctx.cod,
+      note: crInstruction(view, ctx.note),
+      item_description: clip(view.products, 200),
+      total_lot: Math.max(1, num(view.quantity, 1))
+    };
+    if (view.phone2) payload.alternative_phone = view.phone2;
+    if (view.email) payload.recipient_email = view.email;
+    let res = sfCall("POST", "/create_order", payload);
+    let c = res.ok && res.data ? res.data.consignment : null;
+    if (!res.ok && /already/i.test(res.error + " " + JSON.stringify(res.data || {}))) {
+      const again = sfCall("GET", "/status_by_invoice/" + encodeURIComponent(view.orderId));
+      if (again.ok) { c = { consignment_id: "", tracking_code: "", status: str(again.data.delivery_status) || "in_review" }; res = again; }
+    }
+    if (!res.ok || !c) return { ok: false, error: res.error || "unknown problem", res: res };
+    return { ok: true, consignmentId: str(c.consignment_id), trackingCode: str(c.tracking_code), raw: str(c.status) || "in_review", res: res };
+  },
+  track: function (row) {
+    const path = row.consignmentId ? "/status_by_cid/" + encodeURIComponent(row.consignmentId) : "/status_by_invoice/" + encodeURIComponent(row.orderId);
+    const res = sfCall("GET", path);
+    if (!res.ok) return { ok: false, error: res.error, res: res };
+    return { ok: true, raw: str(res.data && res.data.delivery_status), res: res };
+  },
+  fraud: function (phone) {
+    const res = sfCall("GET", "/fraud_check/score/" + encodeURIComponent(phone));
+    if (!res.ok) return { ok: false, error: res.error, notConfigured: !!res.notConfigured, res: res };
+    const d = (res.data && res.data.data && typeof res.data.data === "object") ? res.data.data : (res.data || {});
+    return {
+      ok: true, res: res,
+      rec: {
+        deliveredCount: numOrBlank(d.delivered_count), cancelledCount: numOrBlank(d.cancelled_count),
+        deliveryRatio: numOrBlank(d.delivery_ratio), cancellationRatio: numOrBlank(d.cancellation_ratio),
+        totalReports: numOrBlank(d.total_reports) === "" ? 0 : numOrBlank(d.total_reports),
+        volumeBand: str(d.volume_band), score: numOrBlank(d.score), level: str(d.level),
+        note: clip(Array.isArray(d.reasons) ? d.reasons.join("; ") : str(d.reasons), 300)
+      }
+    };
+  }
+};
+
+/* =========================================================
+   PATHAO  (UNVERIFIED against a live account: written from the public docs / SDKs)
+========================================================= */
+function pathaoToken(force) {
+  if (!force) {
+    const hit = cacheGet("pathao_token");
+    if (hit) return { ok: true, token: hit };
+  }
+  const id = getSecret("PATHAO_CLIENT_ID");
+  const secret = getSecret("PATHAO_CLIENT_SECRET");
+  const email = getSecret("PATHAO_EMAIL");
+  const pass = getSecret("PATHAO_PASSWORD");
+  if (!id || !secret || !email || !pass) return { ok: false, error: "Pathao keys are not saved yet.", notConfigured: true };
+  const res = crHttp("POST", crBase("pathao") + "/aladdin/api/v1/issue-token", { "Accept": "application/json" },
+    { client_id: id, client_secret: secret, username: email, password: pass, grant_type: "password" });
+  const token = res.data && res.data.access_token;
+  if (!token) return { ok: false, code: res.code, error: "Pathao login failed: " + (res.error || "no token returned"), network: res.network };
+  cachePut("pathao_token", token, Math.max(300, Math.min(20000, num(res.data.expires_in, 3600) - 300)));
+  return { ok: true, token: token };
+}
+
+function paCall(method, path, payload) {
+  let t = pathaoToken(false);
+  if (!t.ok) return { ok: false, code: t.code || 0, error: t.error, notConfigured: t.notConfigured, network: t.network };
+  const run = function (token) {
+    return crHttp(method, crBase("pathao") + "/aladdin/api/v1" + path, { "Authorization": "Bearer " + token, "Accept": "application/json" }, payload);
+  };
+  let res = run(t.token);
+  if (res.code === 401) {
+    t = pathaoToken(true);
+    if (t.ok) res = run(t.token);
+  }
+  return res;
+}
+
+function paList(res, idKey, nameKey) {
+  const d = res.data && res.data.data;
+  const arr = Array.isArray(d) ? d : (d && Array.isArray(d.data) ? d.data : []);
+  return arr.map(function (x) { return { id: x[idKey], name: x[nameKey] }; }).filter(function (x) { return x.id !== undefined && x.name; });
+}
+
+function pathaoCities() {
+  let rows = areasCached("pathao", "city", "0");
+  if (rows.length) return rows;
+  const res = paCall("GET", "/city-list");
+  if (!res.ok) return [];
+  return areasStore("pathao", "city", "0", "", paList(res, "city_id", "city_name"));
+}
+
+function pathaoZones(cityId, cityName) {
+  let rows = areasCached("pathao", "zone", cityId);
+  if (rows.length) return rows;
+  const res = paCall("GET", "/cities/" + encodeURIComponent(cityId) + "/zone-list");
+  if (!res.ok) return [];
+  return areasStore("pathao", "zone", cityId, cityName, paList(res, "zone_id", "zone_name"));
+}
+
+function pathaoAreas(zoneId, zoneName) {
+  let rows = areasCached("pathao", "area", zoneId);
+  if (rows.length) return rows;
+  const res = paCall("GET", "/zones/" + encodeURIComponent(zoneId) + "/area-list");
+  if (!res.ok) return [];
+  return areasStore("pathao", "area", zoneId, zoneName, paList(res, "area_id", "area_name"));
+}
+
+/* address -> {city, zone, area} ids (any may be missing: Pathao can still read the address text) */
+function pathaoLocate(view) {
+  const out = { city: "", zone: "", area: "", cityName: "", zoneName: "", areaName: "" };
+  const district = view.district || detectDistrict(view.address, view.area);
+  if (!district) return out;
+  const cities = pathaoCities();
+  const city = cities.filter(function (c) { return sameDistrict(c.name, district); })[0] || matchByName(district, cities);
+  if (!city) return out;
+  out.city = city.id; out.cityName = city.name;
+  const text = view.address + " " + view.area;
+  const zone = matchByName(text, pathaoZones(city.id, city.name));
+  if (!zone) return out;
+  out.zone = zone.id; out.zoneName = zone.name;
+  const area = matchByName(text, pathaoAreas(zone.id, zone.name));
+  if (area) { out.area = area.id; out.areaName = area.name; }
+  return out;
+}
+
+const CR_PATHAO = {
+  balance: function () {
+    const res = paCall("GET", "/stores");
+    return { ok: res.ok, error: res.error, balance: null, res: res };
+  },
+  covers: function () { return true; },
+  book: function (view, ctx) {
+    const cfg = courierCfg().couriers.pathao;
+    const loc = ctx.area && ctx.area.pathao ? ctx.area.pathao : pathaoLocate(view);
+    ctx.areaOut = ctx.areaOut || {};
+    ctx.areaOut.pathao = loc;
+    const payload = {
+      store_id: num(cfg.storeId, 0) || cfg.storeId,
+      merchant_order_id: view.orderId,
+      recipient_name: clip(view.name, 100),
+      recipient_phone: view.phone,
+      recipient_address: crAddress(view),
+      delivery_type: num(cfg.deliveryType, 48),
+      item_type: 2,
+      special_instruction: crInstruction(view, ctx.note),
+      item_quantity: Math.max(1, num(view.quantity, 1)),
+      item_weight: Math.max(0.5, num(view.weightKg, 0.5)),
+      amount_to_collect: ctx.cod,
+      item_description: clip(view.products, 200)
+    };
+    if (view.phone2) payload.recipient_secondary_phone = view.phone2;
+    if (loc.city) payload.recipient_city = idVal(loc.city);
+    if (loc.zone) payload.recipient_zone = idVal(loc.zone);
+    if (loc.area) payload.recipient_area = idVal(loc.area);
+    const res = paCall("POST", "/orders", payload);
+    const d = res.data && res.data.data;
+    if (!res.ok || !d || !d.consignment_id) return { ok: false, error: res.error || "Pathao did not return a consignment ID", res: res };
+    return {
+      ok: true, consignmentId: str(d.consignment_id), trackingCode: str(d.consignment_id), raw: str(d.order_status) || "Pending",
+      fee: numOrBlank(d.delivery_fee), res: res, areaOut: ctx.areaOut
+    };
+  },
+  track: function (row) {
+    const res = paCall("GET", "/orders/" + encodeURIComponent(row.consignmentId) + "/info");
+    if (!res.ok) return { ok: false, error: res.error, res: res };
+    const d = (res.data && res.data.data) || {};
+    return { ok: true, raw: str(crPick(d, ["order_status_slug", "order_status"])), res: res };
+  },
+  fraud: function (phone) {
+    const res = paCall("POST", "/user/success", { phone: phone });
+    if (!res.ok) return { ok: false, error: res.error, notConfigured: !!res.notConfigured, res: res };
+    const raw = (res.data && res.data.data) || {};
+    const d = raw.customer || raw;
+    const total = numOrBlank(crPick(d, ["total_delivery", "total_parcels", "total"]));
+    const ok = numOrBlank(crPick(d, ["successful_delivery", "success_delivery", "successful"]));
+    if (total === "" || ok === "") return { ok: true, res: res, rec: { deliveredCount: "", cancelledCount: "", deliveryRatio: "", cancellationRatio: "", totalReports: 0, volumeBand: "none", score: "", level: "", note: "Pathao gave no counts for this number" } };
+    const bad = Math.max(0, total - ok);
+    return {
+      ok: true, res: res,
+      rec: {
+        deliveredCount: ok, cancelledCount: bad,
+        deliveryRatio: total ? Math.round(ok * 1000 / total) / 10 : "", cancellationRatio: total ? Math.round(bad * 1000 / total) / 10 : "",
+        totalReports: 0, volumeBand: total ? (total >= 10 ? "high" : "low") : "none", score: "", level: "", note: "Pathao: " + ok + " of " + total + " parcels delivered"
+      }
+    };
+  }
+};
+
+/* =========================================================
+   REDX  (UNVERIFIED: paths from the public SDKs; needs one real test parcel)
+========================================================= */
+function rxCall(method, path, payload) {
+  const token = getSecret("REDX_API_TOKEN");
+  if (!token) return { ok: false, code: 0, error: "RedX token is not saved yet.", notConfigured: true };
+  return crHttp(method, crBase("redx") + path, { "API-ACCESS-TOKEN": "Bearer " + token.replace(/^Bearer\s+/i, ""), "Accept": "application/json" }, payload);
+}
+
+function redxAreas(district) {
+  let rows = areasCached("redx", "area", district);
+  if (rows.length) return rows;
+  const res = rxCall("GET", "/areas?district_name=" + encodeURIComponent(district));
+  const arr = res.ok && res.data && Array.isArray(res.data.areas) ? res.data.areas : [];
+  return areasStore("redx", "area", district, district, arr.map(function (a) { return { id: a.id, name: a.name }; }).filter(function (a) { return a.id !== undefined && a.name; }));
+}
+
+function redxLocate(view) {
+  const district = view.district || detectDistrict(view.address, view.area);
+  if (!district) return null;
+  const list = redxAreas(district);
+  const hit = matchByName(view.address + " " + view.area, list);
+  return hit ? { id: hit.id, name: hit.name, district: district } : null;
+}
+
+const CR_REDX = {
+  balance: function () {
+    const res = rxCall("GET", "/pickup/stores");
+    return { ok: res.ok, error: res.error, balance: null, res: res };
+  },
+  covers: function (view) { return !!redxLocate(view); },
+  book: function (view, ctx) {
+    const cfg = courierCfg().couriers.redx;
+    const loc = (ctx.area && ctx.area.redx) || redxLocate(view);
+    if (!loc) return { ok: false, error: "RedX needs a delivery area and none matched this address. Choose another courier or set the area.", res: {} };
+    const payload = {
+      customer_name: clip(view.name, 100),
+      customer_phone: view.phone,
+      delivery_area: loc.name,
+      delivery_area_id: idVal(loc.id),
+      customer_address: crAddress(view),
+      merchant_invoice_id: view.orderId,
+      cash_collection_amount: String(ctx.cod),
+      parcel_weight: Math.round(Math.max(0.5, num(view.weightKg, 0.5)) * 1000),
+      instruction: crInstruction(view, ctx.note),
+      value: Math.max(1, Math.round(num(view.total, 1))),
+      pickup_store_id: num(cfg.pickupStoreId, 0) || cfg.pickupStoreId,
+      parcel_details_json: [{ name: clip(view.products, 60) || "Order", category: "general", value: Math.max(1, Math.round(num(view.total, 1))) }]
+    };
+    const res = rxCall("POST", "/parcel", payload);
+    const id = res.data && (res.data.tracking_id || (res.data.parcel && res.data.parcel.tracking_id));
+    if (!res.ok || !id) return { ok: false, error: res.error || "RedX did not return a tracking ID", res: res };
+    return { ok: true, consignmentId: str(id), trackingCode: str(id), raw: "pickup-pending", res: res, areaOut: { redx: loc } };
+  },
+  track: function (row) {
+    let res = rxCall("GET", "/parcel/info/" + encodeURIComponent(row.consignmentId));
+    let raw = res.ok && res.data ? str(crPick(res.data.parcel || res.data, ["status"])) : "";
+    if (!raw) {
+      res = rxCall("GET", "/parcel/track/" + encodeURIComponent(row.consignmentId));
+      const t = res.ok && res.data && Array.isArray(res.data.tracking) ? res.data.tracking : [];
+      raw = t.length ? str(crPick(t[t.length - 1], ["message_en", "status", "message"])) : "";
+      if (!res.ok) return { ok: false, error: res.error, res: res };
+    }
+    return { ok: true, raw: raw, res: res };
+  },
+  fraud: null
+};
+
+/* =========================================================
+   ECOURIER  (written from eCourier's public API document v5.1; UNVERIFIED on a live account)
+========================================================= */
+function ecCall(path, payload) {
+  const key = getSecret("ECOURIER_API_KEY");
+  const secret = getSecret("ECOURIER_API_SECRET");
+  const user = getSecret("ECOURIER_USER_ID");
+  if (!key || !secret || !user) return { ok: false, code: 0, error: "eCourier keys are not saved yet.", notConfigured: true };
+  const res = crHttp("POST", crBase("ecourier") + path, { "API-KEY": key, "API-SECRET": secret, "USER-ID": user, "Accept": "application/json" }, payload || {});
+  if (res.ok && res.data && res.data.success === false) { res.ok = false; res.error = str(res.data.message) || res.error || "eCourier refused the request"; }
+  return res;
+}
+
+function ecList(res) {
+  const d = res.data;
+  if (Array.isArray(d)) return d;
+  if (d && Array.isArray(d.data)) return d.data;
+  return [];
+}
+
+function ecName(x) { return typeof x === "string" ? x : str(crPick(x, ["name", "area", "thana", "city", "title"])); }
+
+function ecourierLocate(view) {
+  const district = view.district || detectDistrict(view.address, view.area);
+  if (!district) return null;
+  let cities = areasCached("ecourier", "city", "0");
+  if (!cities.length) {
+    const r = ecCall("/city-list");
+    cities = areasStore("ecourier", "city", "0", "", ecList(r).map(function (x) { const n = ecName(x); return { id: n, name: n }; }).filter(function (x) { return x.name; }));
+  }
+  const city = cities.filter(function (c) { return sameDistrict(c.name, district); })[0] || matchByName(district, cities);
+  if (!city) return null;
+  let thanas = areasCached("ecourier", "thana", city.name);
+  if (!thanas.length) {
+    const r = ecCall("/thana-list", { city: city.name });
+    thanas = areasStore("ecourier", "thana", city.name, city.name, ecList(r).map(function (x) { const n = ecName(x); return { id: n, name: n }; }).filter(function (x) { return x.name; }));
+  }
+  const text = view.address + " " + view.area;
+  const thana = matchByName(text, thanas);
+  if (!thana) return null;
+  let areas = areasCached("ecourier", "area", city.name + "|" + thana.name);
+  if (!areas.length) {
+    const r = ecCall("/postcode-list", { city: city.name, thana: thana.name });
+    areas = areasStore("ecourier", "area", city.name + "|" + thana.name, thana.name, ecList(r).map(function (x) {
+      return { id: str(crPick(x, ["postcode", "post_code", "zip"])), name: ecName(x) };
+    }).filter(function (x) { return x.name; }));
+  }
+  const area = matchByName(text, areas) || areas[0];
+  return { city: city.name, thana: thana.name, area: area ? area.name : thana.name, zip: area ? area.id : "" };
+}
+
+const CR_ECOURIER = {
+  balance: function () {
+    const res = ecCall("/packages");
+    return { ok: res.ok, error: res.error, balance: null, res: res };
+  },
+  covers: function (view) { return !!ecourierLocate(view); },
+  book: function (view, ctx) {
+    const cfg = courierCfg().couriers.ecourier;
+    const loc = (ctx.area && ctx.area.ecourier) || ecourierLocate(view);
+    if (!loc) return { ok: false, error: "eCourier needs city, thana and area, and none matched this address. Choose another courier.", res: {} };
+    const payload = {
+      recipient_name: clip(view.name, 40), recipient_mobile: view.phone,
+      recipient_city: clip(loc.city, 40), recipient_thana: clip(loc.thana, 40), recipient_area: clip(loc.area, 40),
+      recipient_address: clip(crAddress(view), 40), package_code: cfg.packageCode,
+      product_price: ctx.cod, payment_method: ctx.cod > 0 ? "COD" : "MPAY",
+      recipient_zip: loc.zip || undefined, parcel_type: "BOX", product_id: view.orderId,
+      number_of_item: Math.max(1, num(view.quantity, 1)), special_instruction: crInstruction(view, ctx.note),
+      comments: clip(view.products, 100)
+    };
+    if (view.phone2) payload.recipient_alt_mobile = view.phone2;
+    const res = ecCall("/order-place", payload);
+    const id = res.data && crPick(res.data, ["ID", "id", "ecr", "tracking"]);
+    if (!res.ok || !id) return { ok: false, error: res.error || "eCourier did not return an ID", res: res };
+    return { ok: true, consignmentId: str(id), trackingCode: str(id), raw: "Initiated", res: res, areaOut: { ecourier: loc } };
+  },
+  track: function (row) {
+    const res = ecCall("/track", { ecr: row.consignmentId });
+    if (!res.ok) return { ok: false, error: res.error, res: res };
+    const q = res.data && (res.data.query_data || res.data.data || res.data);
+    const first = Array.isArray(q) ? q[q.length - 1] : q;
+    return { ok: true, raw: str(crPick(first || {}, ["status", "order_status", "delivery_status"])), res: res };
+  },
+  fraud: function (phone) {
+    const res = ecCall("/fraud-status-check", { number: phone });
+    if (!res.ok) return { ok: false, error: res.error, notConfigured: !!res.notConfigured, res: res };
+    const s = str(crPick(res.data || {}, ["customer_status", "status", "message"]));
+    const warn = /warning/i.test(s);
+    const verified = /verified/i.test(s);
+    return {
+      ok: true, res: res,
+      rec: {
+        deliveredCount: "", cancelledCount: "", deliveryRatio: "", cancellationRatio: "",
+        totalReports: warn ? 1 : 0, volumeBand: verified ? "verified" : "none", score: "", level: warn ? "high" : (verified ? "low" : ""),
+        note: "eCourier: " + (s || "no answer")
+      }
+    };
+  }
+};
+
+const CR = { steadfast: CR_STEADFAST, pathao: CR_PATHAO, redx: CR_REDX, ecourier: CR_ECOURIER };
+
+/* run a courier method with the shared health bookkeeping */
+function crRun(id, what, fn) {
+  let out;
+  try { out = fn(); } catch (error) { out = { ok: false, error: error && error.message ? error.message : String(error) }; }
+  if (out && out.res) courierHealthNote(id, out.res.network !== undefined || out.res.ok !== undefined ? out.res : out, what);
+  else if (out && out.ok === false) courierHealthNote(id, out, what);
+  return out;
+}
+
+/* =========================================================
+   FRAUD / RISK  -  a signal for the owner, never an automatic rejection.
+   One cache row per phone + courier, so every courier's own opinion is kept.
+   "No data" is shown as "new / unknown", never as "safe".
+========================================================= */
+const RISK_LEVELS = ["low", "medium", "high", "new"];
+
+function daysSince(text) {
+  const t = text ? new Date(String(text).replace(" ", "T")).getTime() : 0;
+  return t ? (new Date().getTime() - t) / 86400000 : 9999;
+}
+
+function numOrBlank(v) {
+  if (v === null || v === undefined || v === "") return "";
+  const n = Number(v);
+  return isNaN(n) ? "" : n;
+}
+
+function riskCacheGet(phone, source) {
+  if (!phone) return null;
+  const row = T.customerRisk.find(function (r) { return r.phone === phone && (r.source || "steadfast") === (source || "steadfast"); });
+  if (!row || daysSince(row.checkedAt) > 30) return null;
+  return row;
+}
+
+function riskRowsFor(phone) {
+  if (!phone) return [];
+  return T.customerRisk.filter(function (r) { return r.phone === phone && daysSince(r.checkedAt) <= 30; });
+}
+
+function fraudCouriers() {
+  const cfg = courierCfg();
+  return crActive().filter(function (id) {
+    return COURIER_DEF[id].fraud && CR[id] && CR[id].fraud && (!cfg.fraudCouriers.length || cfg.fraudCouriers.indexOf(id) !== -1);
+  });
+}
+
+/* ask the couriers (or the cache) about one phone. only: a single courier id for an individual check */
+function fraudLookup(phone, opts) {
+  opts = opts || {};
+  const started = new Date().getTime();
+  const out = [];
+  let ids = fraudCouriers();
+  if (opts.only) ids = ids.filter(function (i) { return i === opts.only; });
+  ids.forEach(function (id) {
+    const name = courierNameOf(id);
+    if (opts.budgetMs && new Date().getTime() - started > opts.budgetMs) { out.push({ courier: id, name: name, ok: false, skipped: true, error: "skipped (time)" }); return; }
+    const cached = riskCacheGet(phone, id);
+    if (cached && !opts.force && daysSince(cached.checkedAt) < RISK_CACHE_DAYS) { out.push({ courier: id, name: name, ok: true, fromCache: true, state: cached.state }); return; }
+    const f = crRun(id, "fraud check", function () { return CR[id].fraud(phone); });
+    if (!f.ok) { out.push({ courier: id, name: name, ok: false, error: f.error }); return; }
+    const rec = Object.assign({ phone: phone, checkedAt: nowStr(), source: id }, f.rec);
+    const empty = rec.deliveryRatio === "" && rec.cancellationRatio === "" && !rec.totalReports && (rec.volumeBand === "" || rec.volumeBand === "none") && !rec.level;
+    rec.state = empty ? "nodata" : "ok";
+    const existing = T.customerRisk.find(function (r) { return r.phone === phone && (r.source || "steadfast") === id; });
+    if (existing) T.customerRisk.update(existing._row, rec);
+    else T.customerRisk.append(rec);
+    out.push({ courier: id, name: name, ok: true, fromCache: false, state: rec.state });
+  });
+  return out;
+}
+
+/* local history + blocklist + every courier's cached opinion  ->  { score, level, notes } */
+function riskCompute(order, rows) {
+  const phone = normalizePhone(order.phone);
+  const addr = squash(str(order.address)).toLowerCase();
+  const now = new Date().getTime();
+  const st = { total: 0, delivered: 0, cancelled: 0, returned: 0, last24h: 0, addrBad: 0 };
+  rows.forEach(function (r) {
+    if (r.orderId === order.orderId || boolOf(r.trashed, false)) return;
+    if (normalizePhone(r.phone) === phone) {
+      st.total++;
+      const s = r.status || "New";
+      if (s === "Delivered") st.delivered++;
+      else if (s === "Cancelled") st.cancelled++;
+      else if (s === "Returned") st.returned++;
+      const t = r.timestamp ? new Date(r.timestamp).getTime() : 0;
+      if (t && now - t < 86400000) st.last24h++;
+    } else if (addr.length >= 12 && squash(str(r.address)).toLowerCase() === addr && (r.status === "Cancelled" || r.status === "Returned")) {
+      st.addrBad++;
+    }
+  });
+
+  let score = 0;
+  let signals = st.total;
+  const notes = [];
+  const flag = phone ? T.customerFlags.findBy("phone", phone) : null;
+  if (flag && flag.blocked) { score += 60; signals++; notes.push("Blocked in Customers" + (flag.blockReason ? ": " + flag.blockReason : "")); }
+  if (flag && flag.autoFlag) { score += 20; signals++; notes.push("Auto-flagged: " + flag.autoFlag); }
+  if (st.cancelled) { score += Math.min(30, st.cancelled * 10); notes.push(st.cancelled + " earlier cancelled order(s)"); }
+  if (st.returned) { score += Math.min(36, st.returned * 18); notes.push(st.returned + " earlier returned order(s)"); }
+  if (st.last24h >= 2) { score += 15; notes.push(st.last24h + " other orders from this number in 24h"); }
+  if (st.addrBad) { score += 15; notes.push("Same address was on a cancelled/returned order from another number"); }
+  if (st.delivered) { score -= Math.min(20, st.delivered * 10); notes.push(st.delivered + " earlier delivered order(s)"); }
+
+  /* every courier's opinion: take the WORST one as the penalty (they overlap, so never add them up) */
+  let worst = 0;
+  let anyGood = false;
+  riskRowsFor(phone).forEach(function (cr) {
+    const nm = courierNameOf(cr.source || "steadfast");
+    if (cr.state === "ok") {
+      signals++;
+      const cancel = cr.cancellationRatio;
+      let p = 0;
+      if (cancel !== "" && cancel >= 60) { p = 35; notes.push(nm + ": " + cancel + "% of this customer's parcels were cancelled"); }
+      else if (cancel !== "" && cancel >= 40) { p = 20; notes.push(nm + ": " + cancel + "% cancelled"); }
+      else if (cancel !== "" && cancel >= 25) { p = 10; notes.push(nm + ": " + cancel + "% cancelled"); }
+      else if (cancel !== "" && cancel <= 10 && cr.volumeBand && cr.volumeBand !== "none") { anyGood = true; notes.push(nm + ": good delivery record"); }
+      if (cr.totalReports > 0) { p += 25; notes.push(nm + ": warning / " + cr.totalReports + " fraud report(s)"); }
+      if (cr.level === "high" && p < 30) p = 30;
+      worst = Math.max(worst, p);
+    } else if (cr.state === "nodata") {
+      notes.push(nm + " has no record of this number");
+    }
+  });
+  score += worst;
+  if (!worst && anyGood) score -= 10;
+
+  score = Math.max(0, Math.min(100, score));
+  let level;
+  if (signals === 0) { level = "new"; notes.unshift("No history yet - treat as unknown, not as safe"); }
+  else level = score >= 60 ? "high" : (score >= 30 ? "medium" : "low");
+  return { score: score, level: level, notes: notes };
+}
+
+function riskAssess(orderId) {
+  const row = findOrderRow(orderId);
+  if (!row) return null;
+  const rows = T.orders.readAll();
+  const r = riskCompute(row, rows);
+  T.orders.update(row._row, { riskScore: r.score, riskLevel: r.level, riskNotes: clip(r.notes.join(" | "), 480) });
+  return r;
+}
+
+function riskSourcesView(phone) {
+  return riskRowsFor(phone).map(function (cr) {
+    return {
+      courier: cr.source || "steadfast", name: courierNameOf(cr.source || "steadfast"), state: cr.state, checkedAt: cr.checkedAt,
+      deliveredCount: cr.deliveredCount, cancelledCount: cr.cancelledCount, deliveryRatio: cr.deliveryRatio,
+      cancellationRatio: cr.cancellationRatio, totalReports: cr.totalReports, volumeBand: cr.volumeBand, level: cr.level, note: cr.note
+    };
+  });
+}
+
+/* all couriers together: sum of the counted parcels */
+function riskCombined(sources) {
+  let d = 0, c = 0, any = false;
+  sources.forEach(function (s) {
+    if (s.state !== "ok" || s.deliveredCount === "" || s.cancelledCount === "") return;
+    any = true; d += num(s.deliveredCount, 0); c += num(s.cancelledCount, 0);
+  });
+  if (!any) return null;
+  const total = d + c;
+  return { delivered: d, cancelled: c, total: total, deliveryRatio: total ? Math.round(d * 1000 / total) / 10 : "", cancellationRatio: total ? Math.round(c * 1000 / total) / 10 : "" };
+}
+
+function riskView(view) {
+  const sources = riskSourcesView(normalizePhone(view.phone));
+  return {
+    score: view.riskScore, level: view.riskLevel, notes: view.riskNotes ? view.riskNotes.split(" | ") : [],
+    sources: sources, combined: riskCombined(sources),
+    couriers: fraudCouriers().map(function (id) { return { id: id, name: courierNameOf(id) }; })
+  };
+}
+
+function riskCheckAdmin(body) {
+  requirePerm("orders.view");
+  const row = findOrderRow(body.orderId);
+  if (!row) fail("Order not found.", "not_found");
+  const phone = normalizePhone(row.phone);
+  let note = "";
+  let results = [];
+  if (boolOf(body.courier, true)) {
+    if (!fraudCouriers().length) note = "No courier with a fraud check is set up. Open Settings > Couriers and save the keys.";
+    else results = fraudLookup(phone, { force: boolOf(body.force, false), only: str(body.only) || "" });
+    results.filter(function (r) { return !r.ok; }).forEach(function (r) { note += (note ? " " : "") + r.name + ": " + r.error + "."; });
+  }
+  riskAssess(row.orderId);
+  const fresh = findOrderRow(row.orderId);
+  return { success: true, risk: riskView(orderView(fresh)), results: results, courierNote: note };
+}
+
+/* =========================================================
+   CHOOSING A COURIER  (auto-pick, with a reason you can read)
+========================================================= */
+function canonDistrict(name) {
+  const x = normText(name);
+  for (let i = 0; i < BD_DISTRICTS.length; i++) {
+    if (BD_DISTRICTS[i].map(normText).indexOf(x) !== -1) return BD_DISTRICTS[i][0];
+  }
+  return str(name);
+}
+
+function courierIdOf(value) {
+  const id = str(value).toLowerCase().trim();
+  return COURIER_IDS.indexOf(id) !== -1 ? id : "";
+}
+
+function parcelOutcome(r) {
+  const cs = r.courierStatus;
+  if (cs === "delivered" || cs === "partial_delivered" || r.status === "Delivered") return "good";
+  if (cs === "returned" || cs === "returning" || cs === "cancelled" || r.status === "Returned") return "bad";
+  return "";
+}
+
+/* per courier + district: how many parcels were delivered vs came back (from YOUR order history) */
+function districtStats(rows) {
+  const stats = {};
+  rows.forEach(function (r) {
+    const id = courierIdOf(r.courier);
+    if (!id || boolOf(r.trashed, false)) return;
+    const o = parcelOutcome(r);
+    if (!o) return;
+    const d = canonDistrict(r.district || detectDistrict(r.address, r.area));
+    if (!d) return;
+    const key = id + "|" + d;
+    stats[key] = stats[key] || { good: 0, bad: 0 };
+    stats[key][o === "good" ? "good" : "bad"]++;
+  });
+  return stats;
+}
+
+/* pickCourier(view, ctx): ctx.rows / ctx.stats are filled once and reused for bulk work */
+function pickCourier(view, ctx) {
+  ctx = ctx || {};
+  const cfg = courierCfg();
+  const active = crActive();
+  const pref = courierIdOf(view.courierPref);
+  if (pref) {
+    if (active.indexOf(pref) !== -1) return { courier: pref, reason: "Chosen on this order" };
+    return { courier: "", reason: courierNameOf(pref) + " is chosen on this order but is not set up or is switched off" };
+  }
+  if (cfg.rule !== "auto") {
+    if (active.indexOf(cfg.rule) !== -1) return { courier: cfg.rule, reason: "Fixed in Settings > Couriers" };
+    /* fixed courier is off: fall through to auto so nothing is blocked */
+  }
+  if (!active.length) return { courier: "", reason: "No courier is set up yet (Settings > Couriers)" };
+
+  const order = cfg.priority.filter(function (id) { return active.indexOf(id) !== -1; }).concat(active.filter(function (id) { return cfg.priority.indexOf(id) === -1; }));
+  const district = canonDistrict(view.district || detectDistrict(view.address, view.area));
+  const covered = order.filter(function (id) { try { return CR[id].covers(view); } catch (error) { return false; } });
+  const pool = covered.length ? covered : order;
+  let reason = covered.length && covered.length < order.length
+    ? "covers this address (" + covered.map(courierNameOf).join(", ") + ")"
+    : "first in your priority list";
+  let pick = pool[0];
+
+  if (district) {
+    if (!ctx.stats) ctx.stats = districtStats(ctx.rows || T.orders.readAll());
+    const rate = function (id) {
+      const s = ctx.stats[id + "|" + district];
+      if (!s || s.good + s.bad < 5) return null;
+      return Math.round(s.good * 100 / (s.good + s.bad));
+    };
+    let best = null;
+    pool.forEach(function (id) {
+      const r = rate(id);
+      if (r !== null && (!best || r > best.rate)) best = { id: id, rate: r };
+    });
+    const lead = rate(pool[0]);
+    if (best && best.id !== pool[0] && (lead === null || best.rate - lead >= 10)) {
+      const s = ctx.stats[best.id + "|" + district];
+      reason = best.rate + "% of your " + district + " parcels were delivered by " + courierNameOf(best.id) + " (" + (s.good + s.bad) + " parcels)" + (lead !== null ? " vs " + lead + "% for " + courierNameOf(pool[0]) : "");
+      pick = best.id;
+    } else if (lead !== null && pick === pool[0]) {
+      reason += "; " + lead + "% delivered in " + district;
+    }
+  }
+  return { courier: pick, reason: courierNameOf(pick) + ": " + reason };
+}
+
+function courierPlan(body) {
+  requirePerm("orders.courier");
+  const ids = listOf(body.orderIds).slice(0, 200);
+  const ctx = { rows: T.orders.readAll() };
+  const started = new Date().getTime();
+  const plans = ids.map(function (id) {
+    const row = findOrderRow(id);
+    if (!row) return { orderId: id, courier: "", reason: "Order not found" };
+    const view = orderView(row);
+    if (new Date().getTime() - started > 200000) return { orderId: id, courier: "", reason: "Too many at once - run the rest again" };
+    const p = pickCourier(view, ctx);
+    return { orderId: id, courier: p.courier, courierName: courierNameOf(p.courier), reason: p.reason, district: view.district || detectDistrict(view.address, view.area) };
+  });
+  return { success: true, plans: plans, active: crActive().map(function (id) { return { id: id, name: courierNameOf(id) }; }) };
+}
+
+/* =========================================================
+   BOOKING
+========================================================= */
+function courierIsOpen(r) {
+  const id = courierIdOf(r.courier);
+  if (!id || !CR[id] || !r.courierBookedAt || boolOf(r.trashed, false)) return false;
+  if (COURIER_FINAL.indexOf(r.courierStatus) !== -1) return false;
+  if (["Delivered", "Cancelled", "Returned"].indexOf(r.status || "New") !== -1) return false;
+  return daysSince(r.courierBookedAt) < 75;
+}
+
+function courierBookOne(row, opts) {
+  opts = opts || {};
+  const view = orderView(row);
+  if (view.trashed) fail("This order is in the trash.");
+  if (view.consignmentId || (view.courier && view.courierBookedAt)) fail("This order is already booked with " + (view.courierName || "a courier") + ".", "already_booked");
+  if (["New", "Confirmed", "Processing"].indexOf(view.status) === -1) fail("Only New, Confirmed or Processing orders can be booked.");
+  if (view.delivery === "Pickup") fail("Pickup orders do not need a courier.");
+  const phone = normalizePhone(view.phone);
+  if (!isBdMobile(phone)) fail("The customer's phone number does not look right. Fix it first.");
+  if (str(view.address).length < 5) fail("The delivery address is too short.");
+  if (view.payment === "bKash" && view.paymentStatus === "Pending verification") {
+    fail("Verify the bKash payment first (set it to Paid) so the cash to collect is right.", "payment");
+  }
+  if (view.riskLevel === "high" && !opts.confirmRisk) {
+    fail("This order is marked high risk (" + view.riskNotes + "). Confirm to book anyway.", "risk_confirm");
+  }
+
+  let id = courierIdOf(opts.courier);
+  let reason = id ? "Chosen by you" : "";
+  if (!id) { const p = pickCourier(view, opts.ctx); id = p.courier; reason = p.reason; }
+  if (!id) fail("No courier could be chosen: " + reason + ".", "no_courier");
+  if (!CR[id]) fail(courierNameOf(id) + " is not supported yet.", "not_supported");
+  if (!crReady(id)) fail("Save the " + courierNameOf(id) + " keys and settings first (Settings > Couriers).", "not_configured");
+
+  const cod = crCod(view, opts.codAmount);
+  const ctx = { cod: cod, note: opts.note, area: view.courierArea || {} };
+  const r = crRun(id, "booking " + view.orderId, function () { return CR[id].book(view, ctx); });
+  if (!r.ok) {
+    courierLogAdd(id, view.orderId, "booking failed", r.error + (r.res && r.res.raw ? " | " + r.res.raw : ""));
+    fail(courierNameOf(id) + " did not accept this order: " + (r.error || "unknown problem") + ". Nothing was booked; you can book by hand and paste the tracking code.", "courier_error");
+  }
+
+  const result = withLock(function () {
+    const fresh = findOrderRow(view.orderId);
+    const from = fresh.status || "New";
+    const areaMerged = Object.assign({}, fresh.courierArea && typeof fresh.courierArea === "object" ? fresh.courierArea : {}, r.areaOut || {});
+    const patch = {
+      courier: id, consignmentId: r.consignmentId, trackingCode: r.trackingCode || fresh.trackingCode,
+      courierStatus: normStatus(id, r.raw) || "booked", courierRaw: clip(r.raw, 60), courierBookedAt: nowStr(), updatedAt: nowStr(),
+      courierFee: r.fee === undefined ? "" : r.fee, courierArea: areaMerged,
+      district: fresh.district || detectDistrict(fresh.address, fresh.area)
+    };
+    let to = "";
+    if (!opts.keepStatus && from !== "Shipped") { to = "Shipped"; patch.status = "Shipped"; }
+    T.orders.update(fresh._row, patch);
+    addHistory(view.orderId, "Courier booked", "", courierNameOf(id), "COD " + cod + (patch.trackingCode ? ", tracking " + patch.trackingCode : "") + " - " + reason, false);
+    if (to) addHistory(view.orderId, "Status changed", from, to, "Booked with " + courierNameOf(id), true);
+    logActivity("courier.book", view.orderId, courierNameOf(id) + ", COD " + cod);
+    return { from: from, to: to, row: Object.assign({}, fresh, patch) };
+  });
+  markBizDirty();
+
+  let updated = orderView(result.row);
+  let notified = { email: false, whatsapp: false };
+  if (result.to && opts.notify !== false) {
+    notified = notifyStatusChange(updated, result.from);
+    if (notified.email || notified.whatsapp) {
+      const again = findOrderRow(updated.orderId);
+      if (again) { T.orders.update(again._row, { notifiedKey: notifyKeyOf(again) }); updated = orderView(findOrderRow(updated.orderId)); }
+    }
+  }
+  return { order: updated, codAmount: cod, notified: notified, courier: id, reason: reason };
+}
+
+function courierBook(body) {
+  requirePerm("orders.courier");
+  const row = findOrderRow(body.orderId);
+  if (!row) fail("Order not found.", "not_found");
+  const r = courierBookOne(row, {
+    courier: body.courier, codAmount: body.codAmount, note: body.note, confirmRisk: boolOf(body.confirmRisk, false),
+    keepStatus: boolOf(body.keepStatus, false), notify: boolOf(body.notify, true)
+  });
+  return { success: true, order: r.order, codAmount: r.codAmount, notified: r.notified, whatsapp: whatsappLinkFor(r.order), courier: r.courier, reason: r.reason };
+}
+
+/* many at once. body: { orderIds, courier: "auto"|id, perOrder: {orderId: courierId}, confirmRisk, keepStatus, notify } */
+function courierBulkBook(body) {
+  requirePerm("orders.courier");
+  const ids = listOf(body.orderIds).map(str).filter(Boolean).slice(0, 60);
+  if (!ids.length) fail("Select at least one order.");
+  const started = new Date().getTime();
+  const ctx = { rows: T.orders.readAll() };
+  const per = body.perOrder && typeof body.perOrder === "object" ? body.perOrder : {};
+  const results = [];
+  for (let i = 0; i < ids.length; i++) {
+    if (new Date().getTime() - started > 250000) { results.push({ orderId: ids[i], ok: false, error: "Stopped to stay inside the time limit - press Book again for the rest." }); continue; }
+    try {
+      const row = findOrderRow(ids[i]);
+      if (!row) throw new Error("Order not found.");
+      const choice = courierIdOf(per[ids[i]]) || courierIdOf(body.courier);
+      const r = courierBookOne(row, { courier: choice, ctx: ctx, confirmRisk: boolOf(body.confirmRisk, false), keepStatus: boolOf(body.keepStatus, false), notify: boolOf(body.notify, true) });
+      results.push({ orderId: ids[i], ok: true, courier: r.courier, courierName: courierNameOf(r.courier), reason: r.reason, tracking: r.order.trackingCode, cod: r.codAmount });
+    } catch (error) {
+      results.push({ orderId: ids[i], ok: false, error: error && error.message ? error.message : String(error), code: error && error.code });
+    }
+  }
+  return { success: true, results: results, booked: results.filter(function (r) { return r.ok; }).length };
+}
+
+/* =========================================================
+   STATUS UPDATES  (poll, push, apply)
+========================================================= */
+const COURIER_EVENT_TEXT = {
+  picked: ["has been picked up by the courier", "Your parcel is on its way to our delivery hub."],
+  out: ["is out for delivery today", "Please keep your phone switched on and the cash ready if you pay on delivery."],
+  hold: ["is on hold with the courier", "The courier could not complete the delivery yet. They may call you, or message us on WhatsApp and we will sort it out."],
+  returning: ["is on its way back to us", "The delivery could not be completed. Please contact us if you still want your order."],
+  returned: ["has come back to us", "Please contact us if you still want your order."],
+  delivered: ["has been delivered", "We hope you love it! Thank you for shopping with us."],
+  partial_delivered: ["has been partly delivered", "If something looks wrong, please contact us."]
+};
+
+function sendCourierEventEmail(view, ds) {
+  const settings = getSettings();
+  const t = COURIER_EVENT_TEXT[ds];
+  if (!t || !settings.customerEmailEnabled || !view.email || !isEmail(view.email)) return false;
+  const url = trackUrl(view);
+  const first = escapeHtml((view.name || "").split(" ")[0] || "there");
+  const body = '<p style="font-size:14px;line-height:1.6;margin:0 0 12px">Hi ' + first + ', your order <b>' + escapeHtml(view.orderId) + '</b> ' + escapeHtml(t[0]) + '.</p>' +
+    '<p style="font-size:14px;line-height:1.6;margin:0 0 16px">' + escapeHtml(t[1]) + '</p>' +
+    (view.trackingCode ? '<p style="font-size:13px;color:#817682;margin:0 0 4px">Tracking ID: <b>' + escapeHtml(view.trackingCode) + '</b> (' + escapeHtml(view.courierName || "courier") + ')</p>' : '') +
+    '<p style="margin:22px 0 0;text-align:center"><a href="' + escapeHtml(url) + '" style="background:#9c82aa;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:999px;font-size:14px;display:inline-block">Track your order</a></p>';
+  const res = sendEmail({
+    to: view.email, subject: "Your order " + view.orderId + " " + t[0] + " - " + settings.storeName,
+    html: emailShell("Parcel update", body, settings),
+    text: "Your order " + view.orderId + " " + t[0] + ". " + t[1] + "\nTrack: " + url + "\n- " + settings.storeName,
+    replyTo: settings.email, event: "customer.courier." + ds, ref: view.orderId
+  });
+  return res.ok;
+}
+
+function notifyKeyOf(row) {
+  return (row.status || "New") + "|" + (row.courierStatus || "");
+}
+
+let _notifyCfg = null;
+function needsNotifyOf(row) {
+  if (boolOf(row.trashed, false)) return false;
+  if (!_notifyCfg) _notifyCfg = { statuses: listOf(getSettings().customerNotifyStatuses), events: courierCfg().notifyEvents };
+  const relevant = _notifyCfg.statuses.indexOf(row.status) !== -1 || (row.courierStatus && _notifyCfg.events.indexOf(row.courierStatus) !== -1);
+  if (!relevant) return false;
+  if (daysSince(row.updatedAt || row.timestamp) > 7) return false; /* old orders from before this feature are not flagged */
+  return str(row.notifiedKey) !== notifyKeyOf(row);
+}
+
+function courierAfterStatus(view) {
+  if (view && (view.status === "Returned" || (view.status === "Cancelled" && view.courierBookedAt))) flagRepeatReturner(view.phone, view.name);
+}
+
+function courierApplyStatus(orderId, ds, raw, via) {
+  if (!ds) return null;
+  const out = withLock(function () {
+    const row = findOrderRow(orderId);
+    if (!row || (row.courierStatus === ds && (!raw || row.courierRaw === clip(raw, 60)))) return null;
+    const from = row.status || "New";
+    const changedKey = row.courierStatus !== ds;
+    const patch = { courierStatus: ds, courierRaw: clip(raw, 60), updatedAt: nowStr() };
+    let to = "";
+    if ((ds === "delivered" || ds === "partial_delivered") && ["Confirmed", "Processing", "Shipped"].indexOf(from) !== -1) {
+      to = "Delivered";
+      patch.status = "Delivered";
+    }
+    T.orders.update(row._row, patch);
+    if (changedKey) {
+      let note = courierNameOf(row.courier) + " (" + via + "): " + (COURIER_TEXT[ds] || ds) + (raw ? " [" + clip(raw, 60) + "]" : "");
+      if (ds === "partial_delivered") note += " - check the amount collected";
+      if (ds === "returned" || ds === "cancelled") note += " - mark the order Returned/Cancelled yourself so stock and returns are handled";
+      if (ds === "hold" || ds === "exceptional") note += " - needs your attention";
+      addHistory(row.orderId, "Courier update", to ? from : "", to || ds, note, !!to);
+      if (to) logActivity("order.status", row.orderId, from + " -> " + to + " (courier)");
+    }
+    return { orderId: row.orderId, from: from, to: to, changedKey: changedKey, fresh: Object.assign({}, row, patch) };
+  });
+  if (!out) return null;
+  markBizDirty();
+  if (out.changedKey) {
+    try {
+      let told = false;
+      const view = orderView(out.fresh);
+      if (out.to) { const n = notifyStatusChange(view, out.from); told = n.email || n.whatsapp; }
+      else if (courierCfg().notifyEvents.indexOf(ds) !== -1) told = sendCourierEventEmail(view, ds);
+      if (told) T.orders.update(findOrderRow(orderId)._row, { notifiedKey: notifyKeyOf(out.fresh) });
+      if (ds === "returning" || ds === "returned" || ds === "cancelled") flagRepeatReturner(out.fresh.phone, out.fresh.name);
+    } catch (error) { console.error(error); }
+  }
+  return out;
+}
+
+/* poll every courier for parcels that are still moving.
+   Politeness: only open parcels, at most COURIER_PER_RUN per run (round-robin), a courier that is down is skipped. */
+function courierSyncRun() {
+  const active = crActive();
+  if (!active.length) return { checked: 0, changed: 0, skipped: "no courier set up" };
+  const started = new Date().getTime();
+  const open = T.orders.readAll().filter(function (r) { return courierIsOpen(r) && active.indexOf(courierIdOf(r.courier)) !== -1; }).sort(function (a, b) {
+    return String(a.courierBookedAt).localeCompare(String(b.courierBookedAt));
+  });
+  if (!open.length) return { checked: 0, changed: 0, open: 0 };
+  const cursor = num(getProp("COURIER_CURSOR", "0"), 0) % open.length;
+  const take = Math.min(COURIER_PER_RUN, open.length);
+  let checked = 0, changed = 0;
+  const down = {};
+  const problems = [];
+  for (let i = 0; i < take; i++) {
+    if (new Date().getTime() - started > 240000) break;
+    const row = open[(cursor + i) % open.length];
+    const id = courierIdOf(row.courier);
+    if (down[id]) continue;
+    checked++;
+    const t = crRun(id, "status " + row.orderId, function () { return CR[id].track(row); });
+    if (!t.ok) {
+      const res = t.res || {};
+      if (res.network || res.code === 401 || res.code === 403 || res.code === 429 || res.code >= 500) {
+        courierLogAdd(id, row.orderId, "sync stopped", t.error);
+        problems.push(courierNameOf(id) + ": " + t.error);
+        down[id] = true;
+      } else courierLogAdd(id, row.orderId, "status check failed", t.error);
+      continue;
+    }
+    const ds = normStatus(id, t.raw);
+    if (ds && (ds !== row.courierStatus || clip(t.raw, 60) !== row.courierRaw)) {
+      if (courierApplyStatus(row.orderId, ds, t.raw, "sync")) changed++;
+    } else if (!ds && t.raw) {
+      courierLogAdd(id, row.orderId, "unknown status", t.raw);
+    }
+  }
+  setProp("COURIER_CURSOR", String((cursor + checked) % Math.max(open.length, 1)));
+  const h = courierHealthAll();
+  setProp("COURIER_SYNC", JSON.stringify({ at: nowStr(), checked: checked, changed: changed, open: open.length }));
+  return { checked: checked, changed: changed, open: open.length, problems: problems };
+}
+
+function courierSyncAdmin() {
+  requirePerm("orders.courier");
+  const r = courierSyncRun();
+  if (r.changed) markBizDirty();
+  return Object.assign({ success: true }, r);
+}
+
+function courierHealthRun(id) {
+  if (!CR[id] || !crReady(id)) return { ok: false, error: "Not set up yet", notConfigured: true };
+  const r = crRun(id, "test", function () { return CR[id].balance(); });
+  if (!r.ok) courierLogAdd(id, "", "selftest failed", r.error);
+  courierHealthSet(id, { selfTestAt: nowStr(), selfTestOk: !!r.ok, balance: r.balance === undefined ? null : r.balance });
+  return { ok: !!r.ok, error: r.error, balance: r.balance };
+}
+
+function courierHealthAdmin(body) {
+  requirePerm("orders.courier");
+  const id = courierIdOf(body && body.courier);
+  let test = null;
+  if (id && boolOf(body.run, false)) test = courierHealthRun(id);
+  return { success: true, courier: id, test: test, health: courierHealthAll(), open: T.orders.readAll().filter(courierIsOpen).length, sync: (function () { try { return JSON.parse(getProp("COURIER_SYNC", "{}")); } catch (e) { return {}; } })(), trigger: courierTriggerStatus() };
+}
+
+/* hourly trigger: poll open parcels, a daily self-test, the daily problem-parcel digest */
+function courierTick() {
+  resetRequestState();
+  try {
+    if (crActive().length) {
+      const r = courierSyncRun();
+      if (r.changed) markBizDirty();
+      crActive().forEach(function (id) {
+        if (daysSince((courierHealthAll()[id] || {}).selfTestAt) > 0.9) courierHealthRun(id);
+      });
+    }
+    courierDigestMaybe();
+  } catch (error) {
+    console.error("courierTick: " + error);
+    courierLogAdd("", "", "tick crashed", error && error.message);
+  }
+}
+
+function courierTriggerStatus() {
+  try {
+    return ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === "courierTick"; });
+  } catch (error) { return false; }
+}
+
+function installCourierTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === "courierTick") ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger("courierTick").timeBased().everyHours(1).create();
+  return { success: true, installed: true };
+}
+
+/* Steadfast can push status changes.  Apps Script cannot read request headers, so the secret travels in the callback URL
+   (?action=courierWebhook&key=...).  Polling stays the main method - a missed push is caught by the next poll. */
+function courierWebhook(body) {
+  const expected = getSecret("STEADFAST_WEBHOOK_KEY");
+  if (!expected || !constantTimeEquals(str(body.whKey), expected)) fail("Not allowed.", "auth");
+  if (str(body.notification_type) !== "delivery_status") return { success: true, ignored: true };
+  const raw = str(body.status);
+  const ds = normStatus("steadfast", raw);
+  const invoice = str(body.invoice);
+  const cid = str(body.consignment_id);
+  const row = T.orders.find(function (r) {
+    return (invoice && r.orderId === invoice) || (cid && r.consignmentId === cid);
+  });
+  if (!row || courierIdOf(row.courier) !== "steadfast" || !ds) return { success: true, ignored: true };
+  courierApplyStatus(row.orderId, ds, raw, "webhook");
+  return { success: true };
+}
+
+/* the owner pressed "I told the customer" (or the order has no email, so they used WhatsApp) */
+function orderMarkNotified(body) {
+  requirePerm("orders.notify");
+  const ids = listOf(body.orderIds && body.orderIds.length ? body.orderIds : [body.orderId]).map(str).filter(Boolean).slice(0, 100);
+  let n = 0;
+  ids.forEach(function (id) {
+    const row = findOrderRow(id);
+    if (!row) return;
+    T.orders.update(row._row, { notifiedKey: notifyKeyOf(row) });
+    addHistory(row.orderId, "Customer told", "", "", "Marked as told by " + (body.via || "hand"), false);
+    n++;
+  });
+  return { success: true, marked: n };
+}
+
+/* =========================================================
+   REPEAT RETURNERS  -  flag only; never blocks anyone by itself
+========================================================= */
+function flagRepeatReturner(phone, name) {
+  phone = normalizePhone(phone);
+  if (!phone) return;
+  const limit = courierCfg().returnFlagAt;
+  const bad = T.orders.filter(function (r) {
+    if (boolOf(r.trashed, false) || normalizePhone(r.phone) !== phone) return false;
+    if (r.status === "Returned") return true;
+    return r.status !== "Delivered" && ["returned", "returning", "cancelled"].indexOf(r.courierStatus) !== -1;
+  }).length;
+  if (bad < limit) return;
+  const label = "repeat returner (" + bad + " returned parcels)";
+  const existing = T.customerFlags.findBy("phone", phone);
+  if (existing && existing.autoFlag === label) return;
+  const note = (existing && existing.note ? existing.note + "\n" : "") + todayStr() + ": auto-flagged - " + bad + " parcels came back";
+  const record = { phone: phone, autoFlag: label, note: clip(note, 1000), updatedAt: nowStr() };
+  if (existing) T.customerFlags.update(existing._row, record);
+  else { record.name = clip(name, 80); T.customerFlags.append(record); }
+  logActivity("customer.autoflag", phone, label);
+  try {
+    sendEmail({
+      to: getSettings().notifyEmailTo, event: "repeat-returner", ref: phone,
+      subject: "Repeat returner: " + (name || phone) + " (" + bad + " returned parcels)",
+      text: "This customer has had " + bad + " parcels come back. They are flagged in Customers (not blocked). Phone: " + phone + "\nThink twice before shipping COD to them, or ask for advance payment."
+    });
+  } catch (error) { /* best effort */ }
+}
+
+/* =========================================================
+   CUSTOMER TRACKING  (by tracking ID, or by name + phone)
+========================================================= */
+function courierLive(row) {
+  const id = courierIdOf(row.courier);
+  if (!id || !row.consignmentId || !CR[id] || !crReady(id)) return null;
+  const cached = cacheGet("live:" + row.orderId);
+  if (cached) return cached;
+  let status = row.courierStatus;
+  let raw = row.courierRaw;
+  if (COURIER_FINAL.indexOf(status) === -1) {
+    const t = crRun(id, "live " + row.orderId, function () { return CR[id].track(row); });
+    if (t.ok) {
+      const ds = normStatus(id, t.raw);
+      if (ds && ds !== status) {
+        try { courierApplyStatus(row.orderId, ds, t.raw, "customer view"); } catch (error) { console.error(error); }
+        status = ds;
+      }
+      raw = t.raw || raw;
+    }
+  }
+  const out = { name: courierNameOf(id), status: status, text: COURIER_TEXT[status] || "", raw: raw };
+  cachePut("live:" + row.orderId, out, 300);
+  return out;
+}
+
+function publicTrackView(row, keepToken) {
+  const view = orderView(row);
+  const safe = customerSafeOrder(view);
+  const live = courierLive(row);
+  if (live) safe.courier = { name: live.name, status: live.status, text: live.text };
+  if (!keepToken) delete safe.token;
+  return safe;
+}
+
+function trackFindPublic(body) {
+  const q = squash(str(body.q || body.trackingId)).toUpperCase();
+  const phone = normalizePhone(body.phone);
+  const nameIn = squash(str(body.name)).toLowerCase();
+  rateLimit("trackfind:all", 400, 600, "Too many attempts. Please wait a few minutes.");
+  if (q) {
+    rateLimit("trackfind:" + q, 15, 600, "Too many attempts. Please wait a few minutes.");
+    const rows = T.orders.filter(function (r) {
+      return !boolOf(r.trashed, false) && (str(r.orderId).toUpperCase() === q || str(r.trackingCode).toUpperCase() === q || str(r.consignmentId).toUpperCase() === q);
+    });
+    const row = rows[0];
+    if (!row) fail("We could not find a parcel with that ID.", "not_found");
+    const byOrderId = str(row.orderId).toUpperCase() === q && str(row.trackingCode).toUpperCase() !== q && str(row.consignmentId).toUpperCase() !== q;
+    if (byOrderId) {
+      const ok = phone && (phone === row.phone || phone === row.phone2 || (row.whatsapp && phone === row.whatsapp));
+      if (!ok) fail("For an order number, please also enter the phone number you ordered with.", "need_phone");
+    }
+    return { success: true, orders: [publicTrackView(row, byOrderId)] };
+  }
+  if (phone && nameIn.length >= 2) {
+    rateLimit("trackfind:p:" + phone, 12, 600, "Too many attempts. Please wait a few minutes.");
+    const tokens = nameIn.split(" ").filter(function (t) { return t.length >= 2; });
+    const rows = T.orders.filter(function (r) {
+      if (boolOf(r.trashed, false)) return false;
+      if (!(phone === r.phone || phone === r.phone2 || (r.whatsapp && phone === r.whatsapp))) return false;
+      const theirs = squash(str(r.name)).toLowerCase();
+      return tokens.some(function (t) { return theirs.indexOf(t) !== -1; });
+    }).reverse().slice(0, 5);
+    if (!rows.length) fail("We could not find an order with that name and phone.", "not_found");
+    return { success: true, orders: rows.map(function (r) { return publicTrackView(r, true); }) };
+  }
+  fail("Enter your tracking ID, or your name and phone number.");
+}
+
+/* =========================================================
+   BULK ORDERS  (rows come from the admin's paste / file / Facebook-text / table tools)
+========================================================= */
+function matchProduct(text, products) {
+  const t = normText(text).trim();
+  if (!t) return null;
+  let best = null;
+  products.forEach(function (p) {
+    const id = normText(p.id).trim();
+    const sku = normText(p.sku).trim();
+    const name = normText(p.name).trim();
+    let score = 0;
+    if (t === id || (sku && t === sku)) score = 100;
+    else if (t === name) score = 90;
+    else if (name && (name.indexOf(t) !== -1 || t.indexOf(name) !== -1)) score = 50 + Math.min(40, Math.min(name.length, t.length));
+    if (score && (!best || score > best.score)) best = { p: p, score: score };
+  });
+  return best ? best.p : null;
+}
+
+function bulkResolveItems(row, products) {
+  const out = [];
+  const errs = [];
+  const warns = [];
+  const wanted = Array.isArray(row.items) && row.items.length ? row.items : (row.product ? [{ text: row.product, qty: row.qty }] : []);
+  wanted.forEach(function (w) {
+    const qty = Math.max(1, Math.floor(num(w.qty, 1)));
+    let p = w.id ? products.filter(function (x) { return x.id === str(w.id); })[0] : matchProduct(w.text || w.name || "", products);
+    if (!p) { errs.push("Product not found: \"" + clip(w.text || w.name || w.id, 40) + "\""); return; }
+    const line = { id: p.id, variantId: str(w.variantId), qty: qty };
+    if (w.price !== undefined && w.price !== "" && w.price !== null) line.price = Math.max(0, taka(w.price));
+    const variants = Array.isArray(p.variants) ? p.variants : [];
+    if (variants.length && !line.variantId) {
+      const wantText = normText(w.variant || w.text || "");
+      const v = variants.filter(function (x) { return wantText.indexOf(normText(x.label).trim()) !== -1 && normText(x.label).trim().length > 0; })[0];
+      if (v) line.variantId = v.id;
+      else { errs.push("\"" + p.name + "\" needs an option (" + variants.map(function (x) { return x.label; }).join(", ") + ")"); return; }
+    }
+    line.name = p.name;
+    out.push(line);
+  });
+  if (!out.length && !errs.length) errs.push("No product on this row");
+  return { items: out, errors: errs, warnings: warns };
+}
+
+function bulkProducts() {
+  return T.products.readAll().filter(function (r) { return r.status !== "deleted"; }).map(function (r) {
+    return { id: r.id, name: r.name, sku: r.sku, price: r.price, stock: r.stock, variants: Array.isArray(r.variants) ? r.variants : [] };
+  });
+}
+
+function bulkRowValidate(row, ctx) {
+  const errors = [];
+  const warnings = [];
+  const phone = normalizePhone(row.phone);
+  const phone2 = normalizePhone(row.phone2);
+  if (squash(row.name).length < 2) errors.push("Name is missing");
+  if (!isBdMobile(phone)) errors.push("Phone number does not look right");
+  if (phone2 && !isBdMobile(phone2)) warnings.push("Second phone ignored (not valid)");
+  if (squash(row.address).length < 5) errors.push("Address is too short");
+  const it = bulkResolveItems(row, ctx.products);
+  it.errors.forEach(function (e) { errors.push(e); });
+  const district = clip(row.district, 40) || detectDistrict(row.address, row.area);
+  if (!district) warnings.push("District not detected - pick one so the courier area can be matched");
+  if (phone) {
+    if (ctx.seen[phone]) warnings.push("Same phone appears again in this batch (row " + ctx.seen[phone] + ")");
+    ctx.seen[phone] = ctx.index + 1;
+    const dup = ctx.orders.filter(function (r) { return !boolOf(r.trashed, false) && normalizePhone(r.phone) === phone && daysSince(r.timestamp) < 3; })[0];
+    if (dup) warnings.push("This phone already ordered " + dup.orderId + " in the last 3 days");
+  }
+  let sub = 0;
+  it.items.forEach(function (l) {
+    const p = ctx.products.filter(function (x) { return x.id === l.id; })[0];
+    const unit = l.price !== undefined ? l.price : (p ? num(p.price, 0) : 0);
+    sub += unit * l.qty;
+    if (p && !l.variantId && !p.variants.length && num(p.stock, 0) < l.qty) warnings.push("Only " + num(p.stock, 0) + " in stock for \"" + p.name + "\"");
+  });
+  return { errors: errors, warnings: warnings, phone: phone, phone2: phone2, district: district, items: it.items, subtotal: sub };
+}
+
+function bulkCheck(body) {
+  requirePerm("orders.bulk");
+  const rows = listOf(body.rows).slice(0, 40);
+  const ctx = { products: bulkProducts(), orders: T.orders.readAll(), seen: {}, index: 0, stats: null };
+  ctx.stats = districtStats(ctx.orders);
+  const started = new Date().getTime();
+  const doFraud = boolOf(body.fraud, false) && fraudCouriers().length > 0;
+  const out = rows.map(function (row, i) {
+    ctx.index = i;
+    const v = bulkRowValidate(row, ctx);
+    const res = { i: i, ok: !v.errors.length, errors: v.errors, warnings: v.warnings, phone: v.phone, phone2: v.phone2, district: v.district, items: v.items, subtotal: v.subtotal };
+    if (v.phone) {
+      if (doFraud && new Date().getTime() - started < 150000) {
+        try { fraudLookup(v.phone, { budgetMs: 20000 }); } catch (error) { console.error(error); }
+      }
+      const r = riskCompute({ orderId: "", phone: v.phone, address: row.address }, ctx.orders);
+      res.risk = { level: r.level, score: r.score, notes: r.notes.slice(0, 4), sources: riskSourcesView(v.phone).map(function (s) { return { name: s.name, state: s.state, delivered: s.deliveredCount, cancelled: s.cancelledCount, note: s.note }; }) };
+    }
+    const requested = courierIdOf(row.courier);
+    const pseudo = { orderId: "", address: row.address, area: row.area, district: v.district, courierPref: requested };
+    const p = pickCourier(pseudo, ctx);
+    res.courier = p.courier;
+    res.courierName = courierNameOf(p.courier);
+    res.courierReason = p.reason;
+    return res;
+  });
+  return { success: true, rows: out, couriers: crActive().map(function (id) { return { id: id, name: courierNameOf(id) }; }), products: boolOf(body.withProducts, false) ? ctx.products : undefined };
+}
+
+function bulkLog(batchId, by, i, entry) {
+  try {
+    T.bulkOrders.append({
+      batchId: batchId, time: nowStr(), by: by, orderId: entry.orderId || "", name: clip(entry.name, 60), phone: entry.phone || "",
+      courier: entry.courier ? courierNameOf(entry.courier) : "", result: entry.result, detail: clip(entry.detail, 400)
+    });
+    if (T.bulkOrders.open().getLastRow() > BULK_LOG_KEEP + 200) T.bulkOrders.trimTo(BULK_LOG_KEEP);
+  } catch (error) { /* log is optional */ }
+}
+
+/* body: { batchId, rows:[...], book: bool, courier: "auto"|id, confirmRisk, keepStatus, notify } */
+function bulkCreate(body) {
+  requirePerm("orders.bulk");
+  const rows = listOf(body.rows).slice(0, 15);
+  if (!rows.length) fail("Nothing to create.");
+  const batchId = clip(body.batchId, 40) || ("B" + new Date().getTime());
+  const by = (typeof currentActorName === "function" ? currentActorName() : "") || "admin";
+  const book = boolOf(body.book, false);
+  const started = new Date().getTime();
+  const ctx = { products: bulkProducts(), orders: T.orders.readAll(), seen: {}, index: 0, rows: null };
+  ctx.rows = ctx.orders;
+  const results = [];
+  rows.forEach(function (row, i) {
+    const index = num(row.n, i);
+    if (new Date().getTime() - started > 250000) { results.push({ i: i, ok: false, skipped: true, error: "Stopped for time - send this row again" }); return; }
+    try {
+      ctx.index = i;
+      const v = bulkRowValidate(row, { products: ctx.products, orders: ctx.orders, seen: {}, index: i });
+      if (v.errors.length) throw new Error(v.errors.join("; "));
+      const choice = courierIdOf(row.courier) || courierIdOf(body.courier);
+      const input = {
+        customer: { name: row.name, phone: v.phone, phone2: v.phone2, email: row.email || "", address: row.address, area: row.area || "", whatsapp: "" },
+        items: v.items.map(function (l) { return { id: l.id, variantId: l.variantId, qty: l.qty, price: l.price }; }),
+        delivery: "Home Delivery", payment: "Cash on Delivery", note: clip(row.note, 600), clientRef: batchId + "-" + index,
+        district: v.district, courierPref: choice, courierNote: row.courierNote || "", weightKg: row.weightKg,
+        codAmount: row.cod === undefined || row.cod === "" ? undefined : row.cod,
+        source: "bulk", paymentStatus: boolOf(row.paid, false) ? "Paid" : undefined
+      };
+      const res = createOrder(input, { admin: true, skipStock: boolOf(body.skipStock, false) });
+      const orderId = res.order.orderId;
+      if (!res.duplicate) {
+        try { if (courierCfg().fraudAtOrder && fraudCouriers().length) fraudLookup(v.phone, { budgetMs: 6000 }); riskAssess(orderId); } catch (error) { console.error(error); }
+        sendLowStockAlert(res.lowAlerts);
+      }
+      const entry = { i: i, ok: true, orderId: orderId, duplicate: !!res.duplicate, warnings: v.warnings };
+      if (book && !res.duplicate) {
+        try {
+          const b = courierBookOne(findOrderRow(orderId), { courier: choice, ctx: ctx, confirmRisk: boolOf(body.confirmRisk, false), keepStatus: boolOf(body.keepStatus, false), notify: boolOf(body.notify, true) });
+          entry.booked = true; entry.courier = b.courier; entry.courierName = courierNameOf(b.courier); entry.tracking = b.order.trackingCode; entry.reason = b.reason;
+        } catch (error) {
+          entry.booked = false; entry.bookError = error && error.message ? error.message : String(error);
+        }
+      }
+      results.push(entry);
+      if (!entry.duplicate) bulkLog(batchId, by, i, { orderId: orderId, name: row.name, phone: v.phone, courier: entry.courier, result: (entry.booked ? "created + booked" : (book ? "created, NOT booked" : "created")), detail: entry.bookError || entry.reason || "" });
+    } catch (error) {
+      const msg = error && error.message ? error.message : String(error);
+      results.push({ i: i, ok: false, error: msg });
+      bulkLog(batchId, by, i, { orderId: "", name: row.name, phone: normalizePhone(row.phone), courier: "", result: "failed", detail: msg });
+    }
+  });
+  markBizDirty();
+  return { success: true, batchId: batchId, results: results, created: results.filter(function (r) { return r.ok; }).length };
+}
+
+/* =========================================================
+   COURIER AREAS  (let the owner fix a wrongly matched / unmatched area)
+========================================================= */
+function courierAreasAdmin(body) {
+  requirePerm("orders.courier");
+  const id = courierIdOf(body.courier);
+  const view = body.orderId ? orderView(findOrderRow(body.orderId) || fail("Order not found.", "not_found")) : null;
+  if (body.op === "list") {
+    const district = canonDistrict(body.district || (view && (view.district || detectDistrict(view.address, view.area))) || "");
+    if (id === "redx") {
+      if (!crReady("redx")) fail("Save the RedX settings first.");
+      return { success: true, areas: redxAreas(district).map(function (a) { return { id: a.id, name: a.name }; }), district: district };
+    }
+    if (id === "pathao") {
+      if (!crReady("pathao")) fail("Save the Pathao settings first.");
+      const city = pathaoCities().filter(function (c) { return sameDistrict(c.name, district); })[0];
+      if (!city) return { success: true, areas: [], district: district, note: "No Pathao city matched \"" + district + "\"" };
+      const zones = pathaoZones(city.id, city.name);
+      return { success: true, areas: zones.map(function (z) { return { id: z.id, name: z.name, kind: "zone", cityId: city.id }; }), district: district, cityId: city.id };
+    }
+    fail("Area lists are available for Pathao and RedX.");
+  }
+  if (body.op === "save") {
+    if (!view) fail("Order not found.", "not_found");
+    const row = findOrderRow(view.orderId);
+    const cur = row.courierArea && typeof row.courierArea === "object" ? row.courierArea : {};
+    if (id === "redx") cur.redx = { id: str(body.areaId), name: clip(body.areaName, 80), district: str(body.district) };
+    else if (id === "pathao") cur.pathao = Object.assign({}, cur.pathao || {}, { city: str(body.cityId), zone: str(body.areaId), zoneName: clip(body.areaName, 80), area: "" });
+    else fail("Unsupported courier.");
+    T.orders.update(row._row, { courierArea: cur, updatedAt: nowStr() });
+    return { success: true, order: orderView(findOrderRow(view.orderId)) };
+  }
+  fail("Unknown action.");
+}
+
+/* =========================================================
+   COURIER DESK  -  attention list, RTO report, COD reconciliation, daily digest
+========================================================= */
+function slimParcel(r) {
+  const view = orderView(r);
+  return {
+    orderId: r.orderId, name: r.name, phone: r.phone, phone2: r.phone2, email: r.email, district: view.district || detectDistrict(r.address, r.area),
+    courier: courierIdOf(r.courier), courierName: courierNameOf(r.courier), trackingCode: r.trackingCode, courierStatus: r.courierStatus, courierText: view.courierStatusText,
+    courierRaw: r.courierRaw, status: r.status, bookedAt: r.courierBookedAt, days: r.courierBookedAt ? Math.floor(daysSince(r.courierBookedAt)) : 0,
+    total: r.total, cod: crCod(view), needsNotify: view.needsNotify, whatsapp: whatsappLinkFor(view)
+  };
+}
+
+function attentionList(days) {
+  const rows = T.orders.readAll().filter(function (r) { return !boolOf(r.trashed, false); });
+  const out = [];
+  rows.forEach(function (r) {
+    const reasons = [];
+    const id = courierIdOf(r.courier);
+    const final = ["Delivered", "Cancelled", "Returned"].indexOf(r.status || "New") !== -1;
+    if (id && r.courierBookedAt && !final) {
+      if (r.courierStatus === "hold") reasons.push("On hold with the courier");
+      if (r.courierStatus === "returning") reasons.push("Parcel is returning to you");
+      if (r.courierStatus === "exceptional") reasons.push("Courier says lost or damaged");
+      if (r.courierStatus === "returned") reasons.push("Parcel came back - close the order");
+      if (r.courierStatus === "cancelled") reasons.push("Courier cancelled it");
+      if (reasons.length === 0 && COURIER_FINAL.indexOf(r.courierStatus) === -1 && daysSince(r.courierBookedAt) > days) {
+        reasons.push("No delivery after " + Math.floor(daysSince(r.courierBookedAt)) + " days");
+      }
+    }
+    if (needsNotifyOf(r)) reasons.push("Customer has not been told the latest update" + (r.email ? " (email failed or off)" : " (no email)"));
+    if (reasons.length) out.push(Object.assign(slimParcel(r), { reasons: reasons }));
+  });
+  out.sort(function (a, b) { return b.days - a.days; });
+  return out;
+}
+
+function attentionCount() {
+  try { return attentionList(courierCfg().digestDays).length; } catch (error) { return 0; }
+}
+
+function courierDesk(body) {
+  requirePerm("orders.view");
+  const days = courierCfg().digestDays;
+  const list = attentionList(days);
+  return { success: true, attention: list.slice(0, 300), days: days, total: list.length };
+}
+
+function inRange(text, from, to) {
+  const d = dayOf(text);
+  return (!from || d >= from) && (!to || d <= to);
+}
+
+/* delivered vs returned, per courier and per district */
+function courierReport(body) {
+  requirePerm("orders.view");
+  const from = str(body && body.from);
+  const to = str(body && body.to);
+  const byCourier = {};
+  const byDistrict = {};
+  T.orders.readAll().forEach(function (r) {
+    const id = courierIdOf(r.courier);
+    if (!id || boolOf(r.trashed, false) || !r.courierBookedAt || !inRange(r.courierBookedAt, from, to)) return;
+    const o = parcelOutcome(r);
+    const d = canonDistrict(r.district || detectDistrict(r.address, r.area)) || "(unknown)";
+    [[byCourier, id], [byDistrict, d + "|" + id]].forEach(function (pair) {
+      const m = pair[0];
+      const k = pair[1];
+      m[k] = m[k] || { booked: 0, delivered: 0, returned: 0, open: 0, codTotal: 0 };
+      m[k].booked++;
+      if (o === "good") m[k].delivered++; else if (o === "bad") m[k].returned++; else m[k].open++;
+      m[k].codTotal += o === "good" ? crCod(orderView(r)) : 0;
+    });
+  });
+  const rate = function (m) {
+    const done = m.delivered + m.returned;
+    return done ? Math.round(m.returned * 1000 / done) / 10 : null;
+  };
+  return {
+    success: true,
+    byCourier: Object.keys(byCourier).map(function (k) { return Object.assign({ courier: k, name: courierNameOf(k), returnRate: rate(byCourier[k]) }, byCourier[k]); }),
+    byDistrict: Object.keys(byDistrict).map(function (k) {
+      const p = k.split("|");
+      return Object.assign({ district: p[0], courier: p[1], name: courierNameOf(p[1]), returnRate: rate(byDistrict[k]) }, byDistrict[k]);
+    }).sort(function (a, b) { return b.booked - a.booked; })
+  };
+}
+
+/* COD the couriers collected for you vs. what they have paid out */
+function courierCod(body) {
+  requirePerm("orders.view");
+  const from = str(body && body.from);
+  const to = str(body && body.to);
+  const per = {};
+  const owed = [];
+  T.orders.readAll().forEach(function (r) {
+    const id = courierIdOf(r.courier);
+    if (!id || boolOf(r.trashed, false) || !(r.courierStatus === "delivered" || r.courierStatus === "partial_delivered" || r.status === "Delivered")) return;
+    if (!inRange(r.updatedAt || r.timestamp, from, to) && (from || to)) return;
+    const view = orderView(r);
+    const cod = crCod(view);
+    if (cod <= 0) return;
+    const fee = num(r.courierFee, 0);
+    per[id] = per[id] || { courier: id, name: courierNameOf(id), collected: 0, paid: 0, fees: 0, parcels: 0, unpaidParcels: 0 };
+    per[id].collected += cod; per[id].fees += fee; per[id].parcels++;
+    if (r.courierPaidAt) per[id].paid += cod;
+    else { per[id].unpaidParcels++; owed.push({ orderId: r.orderId, name: r.name, courier: id, courierName: courierNameOf(id), trackingCode: r.trackingCode, cod: cod, days: Math.floor(daysSince(r.updatedAt || r.timestamp)) }); }
+  });
+  return {
+    success: true,
+    couriers: Object.keys(per).map(function (k) { const p = per[k]; return Object.assign(p, { outstanding: p.collected - p.paid }); }),
+    unpaid: owed.sort(function (a, b) { return b.days - a.days; }).slice(0, 400)
+  };
+}
+
+function courierMarkPaid(body) {
+  requirePerm("orders.courier");
+  const ids = listOf(body.orderIds).map(str).filter(Boolean).slice(0, 300);
+  if (!ids.length) fail("Select at least one order.");
+  const undo = boolOf(body.undo, false);
+  const ref = clip(body.ref, 60);
+  let n = 0;
+  withLock(function () {
+    ids.forEach(function (id) {
+      const row = findOrderRow(id);
+      if (!row) return;
+      T.orders.update(row._row, undo ? { courierPaidAt: "", courierPaidRef: "" } : { courierPaidAt: nowStr(), courierPaidRef: ref });
+      n++;
+    });
+  });
+  logActivity("courier.cod", String(n) + " orders", undo ? "unpaid" : "paid " + ref);
+  return { success: true, changed: n };
+}
+
+function courierDigestText(list, days) {
+  const lines = [];
+  list.slice(0, 40).forEach(function (p) {
+    lines.push("- " + p.orderId + " | " + p.name + " " + p.phone + " | " + (p.courierName || "no courier") + (p.trackingCode ? " " + p.trackingCode : "") + " | " + p.reasons.join("; "));
+  });
+  return lines.join("\n") + (list.length > 40 ? "\n...and " + (list.length - 40) + " more (see Admin > Courier desk)" : "");
+}
+
+function courierDigestRun(force) {
+  const cfg = courierCfg();
+  const list = attentionList(cfg.digestDays);
+  setProp("COURIER_DIGEST_DAY", todayStr());
+  if (!list.length) return { sent: false, count: 0 };
+  const settings = getSettings();
+  if (!settings.notifyEmailTo) return { sent: false, count: list.length, error: "No admin email set" };
+  const res = sendEmail({
+    to: settings.notifyEmailTo, event: "courier-digest", ref: todayStr(),
+    subject: "[" + settings.storeName + "] " + list.length + " parcel(s) need attention",
+    text: "Problem parcels (on hold, returning, lost, stuck over " + cfg.digestDays + " days, or customer not told):\n\n" + courierDigestText(list, cfg.digestDays) + "\n\nOpen Admin > Courier desk to fix them."
+  });
+  return { sent: !!res.ok, count: list.length };
+}
+
+function courierDigestMaybe() {
+  if (!courierCfg().digest || getProp("COURIER_DIGEST_DAY") === todayStr()) return;
+  const hour = num(String(nowStr()).slice(11, 13), 0);
+  if (hour < 9) return;
+  courierDigestRun(false);
+}
+
+/* =========================================================
+   LANDING PAGES  -  /lp/<slug>, one product, one order form.
+   Orders go through the normal placeOrder, so stock, coupons,
+   risk and notifications all work exactly as at checkout.
+========================================================= */
+const LANDING_SLUG = /^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/;
+
+function landingView(r) {
+  return {
+    slug: r.slug, title: r.title, active: boolOf(r.active, true), productId: r.productId, headline: r.headline,
+    subline: r.subline, bullets: str(r.bullets).split("\n").map(function (x) { return x.trim(); }).filter(Boolean),
+    image: r.image, ctaText: r.ctaText, coupon: r.coupon, createdAt: r.createdAt, updatedAt: r.updatedAt
+  };
+}
+
+function landingPublic(slug) {
+  const key = str(slug).toLowerCase();
+  if (!LANDING_SLUG.test(key)) fail("Page not found.", "not_found");
+  const row = T.landingPages.findBy("slug", key);
+  if (!row || !boolOf(row.active, true)) fail("Page not found.", "not_found");
+  const product = publicCatalog().products.filter(function (p) { return p.id === row.productId; })[0];
+  if (!product) fail("This offer is not available right now.", "not_found");
+  const page = landingView(row);
+  delete page.createdAt; delete page.updatedAt; delete page.active;
+  return { success: true, page: page, product: product };
+}
+
+function landingAdminList() {
+  requirePerm("banners.manage");
+  const names = {};
+  allProducts().forEach(function (p) { names[p.id] = p.name; });
+  return {
+    success: true,
+    pages: T.landingPages.readAll(true).map(function (r) {
+      return Object.assign(landingView(r), { productName: names[r.productId] || "(product missing)" });
+    }).reverse()
+  };
+}
+
+function landingSave(body) {
+  requirePerm("banners.manage");
+  const slug = str(body.slug).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  if (!LANDING_SLUG.test(slug)) fail("The page address must be 3-60 letters, numbers or dashes.");
+  const productId = str(body.productId);
+  if (!findProductRow(productId)) fail("Choose a product that exists.");
+  const coupon = str(body.coupon).toUpperCase();
+  if (coupon && !findCoupon(coupon)) fail("That coupon code does not exist. Create it under Coupons first, or leave this empty.");
+  const image = str(body.image);
+  if (image && !isHttpUrl(image) && image.charAt(0) !== "/") fail("The image must be a web link.");
+  const rec = {
+    slug: slug, title: clip(body.title, 100) || slug, active: boolOf(body.active, true), productId: productId,
+    headline: clip(body.headline, 160), subline: clip(body.subline, 300),
+    bullets: str(body.bullets).split("\n").map(function (x) { return clip(x, 120); }).filter(Boolean).slice(0, 8).join("\n"),
+    image: image, ctaText: clip(body.ctaText, 40) || "Order now", coupon: coupon, updatedAt: nowStr()
+  };
+  const existing = T.landingPages.findBy("slug", slug);
+  const original = str(body.originalSlug).toLowerCase();
+  if (existing && original !== slug) fail("A page with this address already exists.");
+  if (existing) T.landingPages.update(existing._row, rec);
+  else {
+    rec.createdAt = nowStr();
+    T.landingPages.append(rec);
+    if (original && original !== slug) {
+      const old = T.landingPages.findBy("slug", original);
+      if (old) T.landingPages.remove(old._row);
+    }
+  }
+  logActivity("landing.save", slug, "");
+  return { success: true, slug: slug };
+}
+
+function landingDelete(body) {
+  requirePerm("banners.manage");
+  const row = T.landingPages.findBy("slug", str(body.slug).toLowerCase());
+  if (!row) fail("Page not found.", "not_found");
+  T.landingPages.remove(row._row);
+  logActivity("landing.delete", row.slug, "");
+  return { success: true };
 }
